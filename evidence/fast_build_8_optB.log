@@ -1,0 +1,2 @@
+[1/2] Building CXX object s10_sdk_deploy/CMakeFiles/s10_core.dir/run_policy/policy_gains.cpp.o
+[2/2] Linking CXX executable s10_sdk_deploy/rl_deploy

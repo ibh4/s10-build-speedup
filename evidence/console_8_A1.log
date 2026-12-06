@@ -6,10 +6,418 @@ CMake Warning:
     BUILD_PLATFORM
 
 
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/steer_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_1_cxx.cxx:9:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/steer_value__rosidl_typesupport_fastrtps_cpp.hpp:38:1: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const SteerValue&, eprosima::fastcdr::Cdr&)’ in same scope [-Wredundant-decls]
+   38 | cdr_serialize(
+      | ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_1_cxx.cxx:7:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/steer__type_support.cpp:49:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const SteerValue&, eprosima::fastcdr::Cdr&)’
+   49 | bool cdr_serialize(
+      |      ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/steer_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_1_cxx.cxx:9:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/steer_value__rosidl_typesupport_fastrtps_cpp.hpp:44:1: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::SteerValue&)’ in same scope [-Wredundant-decls]
+   44 | cdr_deserialize(
+      | ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_1_cxx.cxx:7:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/steer__type_support.cpp:52:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::SteerValue&)’
+   52 | bool cdr_deserialize(
+      |      ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/steer_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_1_cxx.cxx:9:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/steer_value__rosidl_typesupport_fastrtps_cpp.hpp:50:1: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const SteerValue&, size_t)’ in same scope [-Wredundant-decls]
+   50 | get_serialized_size(
+      | ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_1_cxx.cxx:7:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/steer__type_support.cpp:55:8: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const SteerValue&, size_t)’
+   55 | size_t get_serialized_size(
+      |        ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/steer_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_1_cxx.cxx:9:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/steer_value__rosidl_typesupport_fastrtps_cpp.hpp:56:1: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_SteerValue(bool&, bool&, size_t)’ in same scope [-Wredundant-decls]
+   56 | max_serialized_size_SteerValue(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_1_cxx.cxx:7:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/steer__type_support.cpp:59:1: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_SteerValue(bool&, bool&, size_t)’
+   59 | max_serialized_size_SteerValue(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/battery_data_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:5:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/battery_data_value__rosidl_typesupport_fastrtps_cpp.hpp:38:1: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const BatteryDataValue&, eprosima::fastcdr::Cdr&)’ in same scope [-Wredundant-decls]
+   38 | cdr_serialize(
+      | ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:3:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/battery_data__type_support.cpp:49:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const BatteryDataValue&, eprosima::fastcdr::Cdr&)’
+   49 | bool cdr_serialize(
+      |      ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/battery_data_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:5:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/battery_data_value__rosidl_typesupport_fastrtps_cpp.hpp:44:1: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::BatteryDataValue&)’ in same scope [-Wredundant-decls]
+   44 | cdr_deserialize(
+      | ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:3:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/battery_data__type_support.cpp:52:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::BatteryDataValue&)’
+   52 | bool cdr_deserialize(
+      |      ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/battery_data_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:5:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/battery_data_value__rosidl_typesupport_fastrtps_cpp.hpp:50:1: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const BatteryDataValue&, size_t)’ in same scope [-Wredundant-decls]
+   50 | get_serialized_size(
+      | ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:3:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/battery_data__type_support.cpp:55:8: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const BatteryDataValue&, size_t)’
+   55 | size_t get_serialized_size(
+      |        ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/battery_data_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:5:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/battery_data_value__rosidl_typesupport_fastrtps_cpp.hpp:56:1: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_BatteryDataValue(bool&, bool&, size_t)’ in same scope [-Wredundant-decls]
+   56 | max_serialized_size_BatteryDataValue(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:3:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/battery_data__type_support.cpp:59:1: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_BatteryDataValue(bool&, bool&, size_t)’
+   59 | max_serialized_size_BatteryDataValue(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:7:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/gamepad_data__type_support.cpp:25:6: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const MetaType&, eprosima::fastcdr::Cdr&)’ in same scope [-Wredundant-decls]
+   25 | bool cdr_serialize(
+      |      ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:3:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/battery_data__type_support.cpp:25:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const MetaType&, eprosima::fastcdr::Cdr&)’
+   25 | bool cdr_serialize(
+      |      ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:7:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/gamepad_data__type_support.cpp:28:6: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::MetaType&)’ in same scope [-Wredundant-decls]
+   28 | bool cdr_deserialize(
+      |      ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:3:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/battery_data__type_support.cpp:28:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::MetaType&)’
+   28 | bool cdr_deserialize(
+      |      ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:7:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/gamepad_data__type_support.cpp:31:8: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const MetaType&, size_t)’ in same scope [-Wredundant-decls]
+   31 | size_t get_serialized_size(
+      |        ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:3:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/battery_data__type_support.cpp:31:8: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const MetaType&, size_t)’
+   31 | size_t get_serialized_size(
+      |        ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:7:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/gamepad_data__type_support.cpp:35:1: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_MetaType(bool&, bool&, size_t)’ in same scope [-Wredundant-decls]
+   35 | max_serialized_size_MetaType(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:3:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/battery_data__type_support.cpp:35:1: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_MetaType(bool&, bool&, size_t)’
+   35 | max_serialized_size_MetaType(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:9:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/imu_data__type_support.cpp:25:6: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const MetaType&, eprosima::fastcdr::Cdr&)’ in same scope [-Wredundant-decls]
+   25 | bool cdr_serialize(
+      |      ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:7:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/gamepad_data__type_support.cpp:25:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const MetaType&, eprosima::fastcdr::Cdr&)’
+   25 | bool cdr_serialize(
+      |      ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:9:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/imu_data__type_support.cpp:28:6: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::MetaType&)’ in same scope [-Wredundant-decls]
+   28 | bool cdr_deserialize(
+      |      ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:7:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/gamepad_data__type_support.cpp:28:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::MetaType&)’
+   28 | bool cdr_deserialize(
+      |      ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:9:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/imu_data__type_support.cpp:31:8: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const MetaType&, size_t)’ in same scope [-Wredundant-decls]
+   31 | size_t get_serialized_size(
+      |        ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:7:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/gamepad_data__type_support.cpp:31:8: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const MetaType&, size_t)’
+   31 | size_t get_serialized_size(
+      |        ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:9:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/imu_data__type_support.cpp:35:1: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_MetaType(bool&, bool&, size_t)’ in same scope [-Wredundant-decls]
+   35 | max_serialized_size_MetaType(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:7:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/gamepad_data__type_support.cpp:35:1: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_MetaType(bool&, bool&, size_t)’
+   35 | max_serialized_size_MetaType(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/imu_data_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:11:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/imu_data_value__rosidl_typesupport_fastrtps_cpp.hpp:38:1: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const ImuDataValue&, eprosima::fastcdr::Cdr&)’ in same scope [-Wredundant-decls]
+   38 | cdr_serialize(
+      | ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:9:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/imu_data__type_support.cpp:49:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const ImuDataValue&, eprosima::fastcdr::Cdr&)’
+   49 | bool cdr_serialize(
+      |      ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/imu_data_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:11:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/imu_data_value__rosidl_typesupport_fastrtps_cpp.hpp:44:1: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::ImuDataValue&)’ in same scope [-Wredundant-decls]
+   44 | cdr_deserialize(
+      | ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:9:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/imu_data__type_support.cpp:52:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::ImuDataValue&)’
+   52 | bool cdr_deserialize(
+      |      ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/imu_data_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:11:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/imu_data_value__rosidl_typesupport_fastrtps_cpp.hpp:50:1: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const ImuDataValue&, size_t)’ in same scope [-Wredundant-decls]
+   50 | get_serialized_size(
+      | ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:9:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/imu_data__type_support.cpp:55:8: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const ImuDataValue&, size_t)’
+   55 | size_t get_serialized_size(
+      |        ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/imu_data_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:11:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/imu_data_value__rosidl_typesupport_fastrtps_cpp.hpp:56:1: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_ImuDataValue(bool&, bool&, size_t)’ in same scope [-Wredundant-decls]
+   56 | max_serialized_size_ImuDataValue(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:9:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/imu_data__type_support.cpp:59:1: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_ImuDataValue(bool&, bool&, size_t)’
+   59 | max_serialized_size_ImuDataValue(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:21:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data__type_support.cpp:25:6: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const MetaType&, eprosima::fastcdr::Cdr&)’ in same scope [-Wredundant-decls]
+   25 | bool cdr_serialize(
+      |      ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:9:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/imu_data__type_support.cpp:25:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const MetaType&, eprosima::fastcdr::Cdr&)’
+   25 | bool cdr_serialize(
+      |      ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:21:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data__type_support.cpp:28:6: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::MetaType&)’ in same scope [-Wredundant-decls]
+   28 | bool cdr_deserialize(
+      |      ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:9:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/imu_data__type_support.cpp:28:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::MetaType&)’
+   28 | bool cdr_deserialize(
+      |      ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:21:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data__type_support.cpp:31:8: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const MetaType&, size_t)’ in same scope [-Wredundant-decls]
+   31 | size_t get_serialized_size(
+      |        ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:9:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/imu_data__type_support.cpp:31:8: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const MetaType&, size_t)’
+   31 | size_t get_serialized_size(
+      |        ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:21:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data__type_support.cpp:35:1: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_MetaType(bool&, bool&, size_t)’ in same scope [-Wredundant-decls]
+   35 | max_serialized_size_MetaType(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:9:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/imu_data__type_support.cpp:35:1: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_MetaType(bool&, bool&, size_t)’
+   35 | max_serialized_size_MetaType(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:23:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd__type_support.cpp:25:6: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const MetaType&, eprosima::fastcdr::Cdr&)’ in same scope [-Wredundant-decls]
+   25 | bool cdr_serialize(
+      |      ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:21:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data__type_support.cpp:25:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const MetaType&, eprosima::fastcdr::Cdr&)’
+   25 | bool cdr_serialize(
+      |      ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:23:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd__type_support.cpp:28:6: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::MetaType&)’ in same scope [-Wredundant-decls]
+   28 | bool cdr_deserialize(
+      |      ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:21:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data__type_support.cpp:28:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::MetaType&)’
+   28 | bool cdr_deserialize(
+      |      ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:23:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd__type_support.cpp:31:8: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const MetaType&, size_t)’ in same scope [-Wredundant-decls]
+   31 | size_t get_serialized_size(
+      |        ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:21:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data__type_support.cpp:31:8: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const MetaType&, size_t)’
+   31 | size_t get_serialized_size(
+      |        ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:23:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd__type_support.cpp:35:1: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_MetaType(bool&, bool&, size_t)’ in same scope [-Wredundant-decls]
+   35 | max_serialized_size_MetaType(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:21:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data__type_support.cpp:35:1: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_MetaType(bool&, bool&, size_t)’
+   35 | max_serialized_size_MetaType(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:25:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/joints_data_cmd_value__rosidl_typesupport_fastrtps_cpp.hpp:38:1: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const JointsDataCmdValue&, eprosima::fastcdr::Cdr&)’ in same scope [-Wredundant-decls]
+   38 | cdr_serialize(
+      | ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:23:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd__type_support.cpp:49:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const JointsDataCmdValue&, eprosima::fastcdr::Cdr&)’
+   49 | bool cdr_serialize(
+      |      ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:25:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/joints_data_cmd_value__rosidl_typesupport_fastrtps_cpp.hpp:44:1: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::JointsDataCmdValue&)’ in same scope [-Wredundant-decls]
+   44 | cdr_deserialize(
+      | ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:23:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd__type_support.cpp:52:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::JointsDataCmdValue&)’
+   52 | bool cdr_deserialize(
+      |      ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:25:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/joints_data_cmd_value__rosidl_typesupport_fastrtps_cpp.hpp:50:1: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const JointsDataCmdValue&, size_t)’ in same scope [-Wredundant-decls]
+   50 | get_serialized_size(
+      | ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:23:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd__type_support.cpp:55:8: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const JointsDataCmdValue&, size_t)’
+   55 | size_t get_serialized_size(
+      |        ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:25:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/joints_data_cmd_value__rosidl_typesupport_fastrtps_cpp.hpp:56:1: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_JointsDataCmdValue(bool&, bool&, size_t)’ in same scope [-Wredundant-decls]
+   56 | max_serialized_size_JointsDataCmdValue(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:23:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd__type_support.cpp:59:1: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_JointsDataCmdValue(bool&, bool&, size_t)’
+   59 | max_serialized_size_JointsDataCmdValue(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:25:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd_value__type_support.cpp:25:6: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const JointDataCmd&, eprosima::fastcdr::Cdr&)’ in same scope [-Wredundant-decls]
+   25 | bool cdr_serialize(
+      |      ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:17:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joint_data_cmd__type_support.cpp:31:1: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const JointDataCmd&, eprosima::fastcdr::Cdr&)’
+   31 | cdr_serialize(
+      | ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:25:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd_value__type_support.cpp:28:6: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::JointDataCmd&)’ in same scope [-Wredundant-decls]
+   28 | bool cdr_deserialize(
+      |      ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:17:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joint_data_cmd__type_support.cpp:58:1: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::JointDataCmd&)’
+   58 | cdr_deserialize(
+      | ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:25:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd_value__type_support.cpp:31:8: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const JointDataCmd&, size_t)’ in same scope [-Wredundant-decls]
+   31 | size_t get_serialized_size(
+      |        ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:17:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joint_data_cmd__type_support.cpp:93:1: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const JointDataCmd&, size_t)’
+   93 | get_serialized_size(
+      | ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:25:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd_value__type_support.cpp:35:1: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_JointDataCmd(bool&, bool&, size_t)’ in same scope [-Wredundant-decls]
+   35 | max_serialized_size_JointDataCmd(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:17:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joint_data_cmd__type_support.cpp:159:1: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_JointDataCmd(bool&, bool&, size_t)’
+  159 | max_serialized_size_JointDataCmd(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:27:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/joints_data_value__rosidl_typesupport_fastrtps_cpp.hpp:38:1: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const JointsDataValue&, eprosima::fastcdr::Cdr&)’ in same scope [-Wredundant-decls]
+   38 | cdr_serialize(
+      | ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:21:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data__type_support.cpp:49:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const JointsDataValue&, eprosima::fastcdr::Cdr&)’
+   49 | bool cdr_serialize(
+      |      ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:27:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/joints_data_value__rosidl_typesupport_fastrtps_cpp.hpp:44:1: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::JointsDataValue&)’ in same scope [-Wredundant-decls]
+   44 | cdr_deserialize(
+      | ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:21:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data__type_support.cpp:52:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::JointsDataValue&)’
+   52 | bool cdr_deserialize(
+      |      ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:27:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/joints_data_value__rosidl_typesupport_fastrtps_cpp.hpp:50:1: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const JointsDataValue&, size_t)’ in same scope [-Wredundant-decls]
+   50 | get_serialized_size(
+      | ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:21:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data__type_support.cpp:55:8: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const JointsDataValue&, size_t)’
+   55 | size_t get_serialized_size(
+      |        ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_value__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:27:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/joints_data_value__rosidl_typesupport_fastrtps_cpp.hpp:56:1: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_JointsDataValue(bool&, bool&, size_t)’ in same scope [-Wredundant-decls]
+   56 | max_serialized_size_JointsDataValue(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:21:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data__type_support.cpp:59:1: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_JointsDataValue(bool&, bool&, size_t)’
+   59 | max_serialized_size_JointsDataValue(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:27:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_value__type_support.cpp:25:6: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const JointData&, eprosima::fastcdr::Cdr&)’ in same scope [-Wredundant-decls]
+   25 | bool cdr_serialize(
+      |      ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:15:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joint_data__type_support.cpp:31:1: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const JointData&, eprosima::fastcdr::Cdr&)’
+   31 | cdr_serialize(
+      | ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:27:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_value__type_support.cpp:28:6: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::JointData&)’ in same scope [-Wredundant-decls]
+   28 | bool cdr_deserialize(
+      |      ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:15:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joint_data__type_support.cpp:58:1: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::JointData&)’
+   58 | cdr_deserialize(
+      | ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:27:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_value__type_support.cpp:31:8: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const JointData&, size_t)’ in same scope [-Wredundant-decls]
+   31 | size_t get_serialized_size(
+      |        ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:15:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joint_data__type_support.cpp:93:1: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const JointData&, size_t)’
+   93 | get_serialized_size(
+      | ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:27:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_value__type_support.cpp:35:1: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_JointData(bool&, bool&, size_t)’ in same scope [-Wredundant-decls]
+   35 | max_serialized_size_JointData(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:15:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joint_data__type_support.cpp:159:1: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_JointData(bool&, bool&, size_t)’
+  159 | max_serialized_size_JointData(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/meta_type__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:29:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/meta_type__rosidl_typesupport_fastrtps_cpp.hpp:38:1: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const MetaType&, eprosima::fastcdr::Cdr&)’ in same scope [-Wredundant-decls]
+   38 | cdr_serialize(
+      | ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:23:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd__type_support.cpp:25:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_serialize(const MetaType&, eprosima::fastcdr::Cdr&)’
+   25 | bool cdr_serialize(
+      |      ^~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/meta_type__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:29:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/meta_type__rosidl_typesupport_fastrtps_cpp.hpp:44:1: warning: redundant redeclaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::MetaType&)’ in same scope [-Wredundant-decls]
+   44 | cdr_deserialize(
+      | ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:23:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd__type_support.cpp:28:6: note: previous declaration of ‘bool drdds::msg::typesupport_fastrtps_cpp::cdr_deserialize(eprosima::fastcdr::Cdr&, drdds::msg::MetaType&)’
+   28 | bool cdr_deserialize(
+      |      ^~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/meta_type__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:29:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/meta_type__rosidl_typesupport_fastrtps_cpp.hpp:50:1: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const MetaType&, size_t)’ in same scope [-Wredundant-decls]
+   50 | get_serialized_size(
+      | ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:23:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd__type_support.cpp:31:8: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::get_serialized_size(const MetaType&, size_t)’
+   31 | size_t get_serialized_size(
+      |        ^~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/meta_type__type_support.cpp:4,
+                 from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:29:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/meta_type__rosidl_typesupport_fastrtps_cpp.hpp:56:1: warning: redundant redeclaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_MetaType(bool&, bool&, size_t)’ in same scope [-Wredundant-decls]
+   56 | max_serialized_size_MetaType(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /home/cheng/work/opt_v5_final/colcon_8_A1/drdds/CMakeFiles/drdds__rosidl_typesupport_fastrtps_cpp.dir/Unity/unity_0_cxx.cxx:23:
+/home/cheng/work/opt_v5_final/colcon_8_A1/drdds/rosidl_typesupport_fastrtps_cpp/drdds/msg/detail/dds_fastrtps/joints_data_cmd__type_support.cpp:35:1: note: previous declaration of ‘size_t drdds::msg::typesupport_fastrtps_cpp::max_serialized_size_MetaType(bool&, bool&, size_t)’
+   35 | max_serialized_size_MetaType(
+      | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ---
-Finished <<< drdds [4.61s]
+Finished <<< drdds [3.80s]
 Starting >>> s10_sdk_deploy
-Finished <<< s10_sdk_deploy [9.24s]
+Finished <<< s10_sdk_deploy [5.06s]
 
-Summary: 2 packages finished [13.9s]
+Summary: 2 packages finished [8.91s]
   1 package had stderr output: drdds

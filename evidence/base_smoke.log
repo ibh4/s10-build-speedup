@@ -1,0 +1,16 @@
+Motion State Feedback
+State Machine Start Running
+[KeyboardInterface] Initialized with multi-key support
+S10 is using Ecan Hardware Interface
+ResetJointError publish!! 
+
+ResetJointError publish!! 
+
+ResetJointError publish!! 
+
+ResetJointError publish!! 
+
+[INFO] [1796554120.418357858] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+terminate called after throwing an instance of 'rclcpp::exceptions::RCLError'
+  what():  failed to create guard condition: the given context is not valid, either rcl_init() was not called or rcl_shutdown() was called., at ./src/rcl/guard_condition.c:67
+timeout: 被监视的命令已核心转储

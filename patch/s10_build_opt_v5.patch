@@ -1,8 +1,19 @@
 diff --git a/src/S10_sdk_deploy/CMakeLists.txt b/src/S10_sdk_deploy/CMakeLists.txt
-index 0a60724..b065bc0 100644
+index 0a60724..cf51502 100644
 --- a/src/S10_sdk_deploy/CMakeLists.txt
 +++ b/src/S10_sdk_deploy/CMakeLists.txt
-@@ -44,7 +44,7 @@ include_directories(
+@@ -26,7 +26,9 @@ endif()
+ find_package(ament_cmake REQUIRED)
+ find_package(rclcpp REQUIRED)
+ find_package(std_msgs REQUIRED)
+-find_package(drdds REQUIRED)
++if(NOT S10_DRDDS_IN_TREE)
++  find_package(drdds REQUIRED)
++endif()
+ 
+ set(THIRD_PARTY ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+ 
+@@ -44,7 +46,7 @@ include_directories(
  )
  
  # 子目录
@@ -11,11 +22,11 @@ index 0a60724..b065bc0 100644
  
  # 运行时路径设置
  set(CMAKE_EXE_LINKER_FLAGS "-Wl,--disable-new-dtags")
-@@ -59,7 +59,42 @@ set(CMAKE_INSTALL_RPATH
+@@ -57,9 +59,117 @@ set(CMAKE_INSTALL_RPATH
+   ../lib/onnxruntime/
+ )
  
- file(GLOB_RECURSE STATE_MACHINE_SRC "state_machine/*.c*")
- 
--add_executable(rl_deploy main.cpp ${STATE_MACHINE_SRC})
+-file(GLOB_RECURSE STATE_MACHINE_SRC "state_machine/*.c*")
 +# 策略运行器与默认增益单独编译：
 +# - 修改 kp/kd 只重编 policy_gains.cpp，不触发其他翻译单元
 +# - ONNX/Eigen 相关代码集中到独立翻译单元，可并行编译
@@ -24,46 +35,136 @@ index 0a60724..b065bc0 100644
 +  "run_policy/policy_gains.cpp"
 +)
 +
-+# 接口工厂直接作为 rl_deploy 的源文件，与状态机/策略翻译单元并行编译
-+set(INTERFACE_FACTORY_SRC
-+  ${CMAKE_CURRENT_SOURCE_DIR}/interface/user_command/command_misc_impl.cpp
-+  ${CMAKE_CURRENT_SOURCE_DIR}/interface/user_command/dds_command_impl.cpp
-+)
-+
-+# 硬件接口按通道拆分编译单元，避免单个 TU 实例化全部 DDS 消息模板
-+set(HARDWARE_INTERFACE_SRC
-+  ${CMAKE_CURRENT_SOURCE_DIR}/interface/robot/robot_interface.cpp
-+  ${CMAKE_CURRENT_SOURCE_DIR}/interface/robot/hardware/dds_interface.cpp
-+  ${CMAKE_CURRENT_SOURCE_DIR}/interface/robot/hardware/robot_impl.cpp
-+)
-+
 +# 手柄 SDK 直接编入可执行目标，避免子目录静态库造成的构建串行
 +set(GAMEPAD_SDK_PATH "${THIRD_PARTY}/gamepad")
 +include_directories(${GAMEPAD_SDK_PATH}/include)
 +file(GLOB_RECURSE GAMEPAD_SDK_SRC "${GAMEPAD_SDK_PATH}/src/*.cpp")
+ 
+-add_executable(rl_deploy main.cpp ${STATE_MACHINE_SRC})
++# 非控制路径胶水分组编译，减少 rclcpp/消息头重复解析
++set(S10_CMD_MISC_SRC
++  ${CMAKE_CURRENT_SOURCE_DIR}/interface/user_command/command_misc_impl.cpp
++  ${CMAKE_CURRENT_SOURCE_DIR}/interface/user_command/dds_command_interface.cpp
++  ${CMAKE_CURRENT_SOURCE_DIR}/interface/user_command/dds_command_factory.cpp
++)
++set(S10_CMD_DDS_SRC
++  ${CMAKE_CURRENT_SOURCE_DIR}/interface/user_command/dds_steer_channel.cpp
++  ${CMAKE_CURRENT_SOURCE_DIR}/interface/user_command/dds_key_channel.cpp
++)
++set(S10_HW_DDS_SRC
++  ${CMAKE_CURRENT_SOURCE_DIR}/interface/robot/hardware/dds_joint_channel.cpp
++  ${CMAKE_CURRENT_SOURCE_DIR}/interface/robot/hardware/dds_imu_channel.cpp
++  ${CMAKE_CURRENT_SOURCE_DIR}/interface/robot/hardware/dds_battery_channel.cpp
++  ${CMAKE_CURRENT_SOURCE_DIR}/interface/robot/hardware/s10_interface.cpp
++)
++set(S10_HW_CORE_SRC
++  ${CMAKE_CURRENT_SOURCE_DIR}/interface/robot/hardware/dds_interface.cpp
++  ${CMAKE_CURRENT_SOURCE_DIR}/interface/robot/robot_interface.cpp
++  ${CMAKE_CURRENT_SOURCE_DIR}/interface/robot/robot_interface_factory.cpp
++)
++add_library(s10_cmd_misc OBJECT ${S10_CMD_MISC_SRC})
++add_library(s10_cmd_dds OBJECT ${S10_CMD_DDS_SRC})
++add_library(s10_hw_core OBJECT ${S10_HW_CORE_SRC})
++add_library(s10_hw_dds OBJECT ${S10_HW_DDS_SRC})
++foreach(_glue_target s10_cmd_misc s10_cmd_dds s10_hw_core s10_hw_dds)
++  set_target_properties(${_glue_target} PROPERTIES
++    UNITY_BUILD ON
++    UNITY_BUILD_BATCH_SIZE 8)
++  ament_target_dependencies(${_glue_target} rclcpp std_msgs)
++endforeach()
++if(S10_DRDDS_IN_TREE)
++  foreach(_glue_target s10_cmd_dds s10_hw_dds)
++    target_link_libraries(${_glue_target} drdds__rosidl_generator_cpp)
++  endforeach()
++else()
++  foreach(_glue_target s10_cmd_dds s10_hw_dds)
++    ament_target_dependencies(${_glue_target} drdds)
++  endforeach()
++endif()
++
++# 低优先级状态机合并编译：减少尾部 6 个短 TU 的排队
++set(S10_STATES_SRC
++  ${CMAKE_CURRENT_SOURCE_DIR}/state_machine/quadruped_wheel/idle_state.cpp
++  ${CMAKE_CURRENT_SOURCE_DIR}/state_machine/quadruped_wheel/liedown_state.cpp
++  ${CMAKE_CURRENT_SOURCE_DIR}/state_machine/quadruped_wheel/joint_damping_state.cpp
++  ${CMAKE_CURRENT_SOURCE_DIR}/state_machine/quadruped_wheel/standup_state.cpp
++  ${CMAKE_CURRENT_SOURCE_DIR}/state_machine/state_base.cpp
++  ${CMAKE_CURRENT_SOURCE_DIR}/state_machine/parameters/s10_control_parameters.cpp
++)
++add_library(s10_states OBJECT ${S10_STATES_SRC})
++set_target_properties(s10_states PROPERTIES
++  UNITY_BUILD ON
++  UNITY_BUILD_BATCH_SIZE 8)
++ament_target_dependencies(s10_states rclcpp std_msgs)
++
++# rl_control 单独提前编译，避免成为尾部任务
++add_library(s10_rl_control OBJECT
++  ${CMAKE_CURRENT_SOURCE_DIR}/state_machine/quadruped_wheel/rl_control_state.cpp
++)
++ament_target_dependencies(s10_rl_control rclcpp std_msgs)
++
++# 控制核心不依赖 drdds 消息；生成阶段先占满核心，再开始核心编译
++add_library(s10_core OBJECT
++  ${CMAKE_CURRENT_SOURCE_DIR}/state_machine/state_machine_base.cpp
++  ${CMAKE_CURRENT_SOURCE_DIR}/state_machine/quadruped_wheel/qw_state_machine.cpp
++  ${RUN_POLICY_SRC}
++  ${GAMEPAD_SDK_SRC}
++  main.cpp
++)
++ament_target_dependencies(s10_core rclcpp std_msgs)
++if(S10_DRDDS_IN_TREE)
++  add_dependencies(s10_core drdds__rosidl_generator_cpp)
++endif()
 +
 +# 重翻译单元排在前面，便于 make -j 优先调度、缩短关键路径
 +add_executable(rl_deploy
-+  ${HARDWARE_INTERFACE_SRC}
-+  ${INTERFACE_FACTORY_SRC}
-+  ${GAMEPAD_SDK_SRC}
-+  ${STATE_MACHINE_SRC}
-+  ${RUN_POLICY_SRC}
-+  main.cpp
-+  app.cpp
++  $<TARGET_OBJECTS:s10_states>
++  $<TARGET_OBJECTS:s10_rl_control>
++  $<TARGET_OBJECTS:s10_core>
++  $<TARGET_OBJECTS:s10_cmd_misc>
++  $<TARGET_OBJECTS:s10_cmd_dds>
++  $<TARGET_OBJECTS:s10_hw_core>
++  $<TARGET_OBJECTS:s10_hw_dds>
 +)
++
++# 非控制路径（DDS/JSON/UDP/入口胶水）可选 -O0：控制与策略单元保持原 -O3
++option(S10_GLUE_O0 "Compile non-control IO glue with -O0" OFF)
++if(S10_GLUE_O0)
++  target_compile_options(s10_cmd_misc PRIVATE -O0)
++  target_compile_options(s10_cmd_dds PRIVATE -O0)
++  target_compile_options(s10_hw_core PRIVATE -O0)
++  target_compile_options(s10_hw_dds PRIVATE -O0)
++  set_source_files_properties(
++    ${CMAKE_CURRENT_SOURCE_DIR}/main.cpp
++    PROPERTIES COMPILE_OPTIONS "-O0"
++  )
++endif()
  
  add_library(onnxruntime SHARED IMPORTED)
  set_target_properties(onnxruntime PROPERTIES IMPORTED_LOCATION "${THIRD_PARTY}/onnxruntime//${BUILD_PLATFORM}/lib/libonnxruntime.so")
-@@ -71,7 +106,6 @@ ament_target_dependencies(rl_deploy
+@@ -67,11 +177,19 @@ set_target_properties(onnxruntime PROPERTIES IMPORTED_LOCATION "${THIRD_PARTY}/o
+ ament_target_dependencies(rl_deploy
+   rclcpp
+   std_msgs
+-  drdds
  )
++if(S10_DRDDS_IN_TREE)
++  # 单图构建：直接使用同一次配置中生成的 drdds 目标，消息生成与应用编译可重叠
++  target_link_libraries(rl_deploy
++    drdds__rosidl_generator_cpp
++    drdds__rosidl_typesupport_cpp
++    drdds__rosidl_typesupport_fastrtps_cpp
++  )
++else()
++  ament_target_dependencies(rl_deploy drdds)
++endif()
  if(BUILD_PLATFORM STREQUAL "arm")
    target_link_libraries(rl_deploy
 -    interface
      onnxruntime
      -lpthread
      -lm
-@@ -81,7 +115,6 @@ if(BUILD_PLATFORM STREQUAL "arm")
+@@ -81,7 +199,6 @@ if(BUILD_PLATFORM STREQUAL "arm")
    )
  else()
    target_link_libraries(rl_deploy
@@ -71,59 +172,12 @@ index 0a60724..b065bc0 100644
      onnxruntime
      -lpthread
      -lm
-diff --git a/src/S10_sdk_deploy/app.cpp b/src/S10_sdk_deploy/app.cpp
-new file mode 100755
-index 0000000..c331789
---- /dev/null
-+++ b/src/S10_sdk_deploy/app.cpp
-@@ -0,0 +1,41 @@
-+/**
-+ * @file app.cpp
-+ * @brief S10 状态机应用启动逻辑
-+ * @copyright Copyright (c) 2025  DeepRobotics
-+ *
-+ */
-+
-+#include "app_runner.hpp"
-+
-+#include <iostream>
-+#include <memory>
-+
-+#include <rclcpp/rclcpp.hpp>
-+
-+#include "quadruped_wheel/qw_state_machine.hpp"
-+
-+#ifdef USE_SIMULATION
-+    #define BACKWARD_HAS_DW 1
-+    #include "backward.hpp"
-+    namespace backward{
-+        backward::SignalHandling sh;
-+    }
-+#endif
-+
-+int RunS10Application(){
-+    std::cout << "State Machine Start Running" << std::endl;
-+    rclcpp::init(0, 0);
-+    //KeyBoard control
-+    std::shared_ptr<StateMachineBase> fsm = std::make_shared<qw::QwStateMachine>(RobotName::S10, RemoteCommandType::kKeyBoard);
-+    //Gamepad control (UDP)
-+    // std::shared_ptr<StateMachineBase> fsm = std::make_shared<qw::QwStateMachine>(RobotName::S10, RemoteCommandType::kGamepad);
-+    //DDS control (ROS 2 topic)
-+    // std::shared_ptr<StateMachineBase> fsm = std::make_shared<qw::QwStateMachine>(RobotName::S10, RemoteCommandType::kDDS);
-+
-+    fsm->Start();
-+    fsm->Run();
-+    fsm->Stop();
-+
-+    rclcpp::shutdown();
-+    return 0;
-+}
 diff --git a/src/S10_sdk_deploy/app_runner.hpp b/src/S10_sdk_deploy/app_runner.hpp
 new file mode 100755
-index 0000000..5c2e864
+index 0000000..084a887
 --- /dev/null
 +++ b/src/S10_sdk_deploy/app_runner.hpp
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,22 @@
 +/**
 + * @file app_runner.hpp
 + * @brief 应用入口声明：main.cpp 只依赖此轻量头文件
@@ -131,6 +185,15 @@ index 0000000..5c2e864
 + *
 + */
 +#pragma once
++
++#include <memory>
++
++class StateMachineBase;
++
++/**
++ * @brief 创建 S10 状态机（保持默认键盘控制）
++ */
++std::shared_ptr<StateMachineBase> CreateS10StateMachine();
 +
 +/**
 + * @brief 启动 S10 状态机应用（键盘控制）
@@ -150,12 +213,93 @@ index 19ad710..dfcf204 100644
  class MotionStateFeedback
  {
  private:
+diff --git a/src/S10_sdk_deploy/interface/robot/hardware/dds_battery_channel.cpp b/src/S10_sdk_deploy/interface/robot/hardware/dds_battery_channel.cpp
+new file mode 100644
+index 0000000..26d7a88
+--- /dev/null
++++ b/src/S10_sdk_deploy/interface/robot/hardware/dds_battery_channel.cpp
+@@ -0,0 +1,33 @@
++/**
++ * @file dds_battery_channel.cpp
++ * @brief 电池反馈通道（generic subscription + 序列化）
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ */
++
++#include "hardware/dds_interface.hpp"
++
++#include <rclcpp/node.hpp>
++#include <rclcpp/time.hpp>
++#include <rclcpp/generic_subscription.hpp>
++#include <rclcpp/serialization.hpp>
++
++#include "drdds/msg/battery_data.hpp"
++
++void DdsInterface::InitBatteryChannel() {
++    health_data_sub_ = node_->create_generic_subscription(
++        "/BATTERY_DATA", "drdds/msg/BatteryData", 10,
++        [this](std::shared_ptr<rclcpp::SerializedMessage> serialized) {
++            drdds::msg::BatteryData msg;
++            rclcpp::Serialization<drdds::msg::BatteryData> ser;
++            ser.deserialize_message(serialized.get(), &msg);
++            HandlerHealthRaw(&msg);
++        });
++}
++
++void DdsInterface::HandlerHealthRaw(const void *raw) {
++    const auto &msg = *static_cast<const drdds::msg::BatteryData *>(raw);
++    battery_data_[0] = uint8_t(msg.data[0].battery_level);
++    remain_bat = battery_data_[0] / 100;
++    battery_info_[0].battery_level = msg.data[0].battery_level;
++}
+diff --git a/src/S10_sdk_deploy/interface/robot/hardware/dds_imu_channel.cpp b/src/S10_sdk_deploy/interface/robot/hardware/dds_imu_channel.cpp
+new file mode 100644
+index 0000000..976d078
+--- /dev/null
++++ b/src/S10_sdk_deploy/interface/robot/hardware/dds_imu_channel.cpp
+@@ -0,0 +1,36 @@
++/**
++ * @file dds_imu_channel.cpp
++ * @brief IMU 反馈通道（generic subscription + 序列化）
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ */
++
++#include "hardware/dds_interface.hpp"
++
++#include <rclcpp/node.hpp>
++#include <rclcpp/time.hpp>
++#include <rclcpp/generic_subscription.hpp>
++#include <rclcpp/serialization.hpp>
++
++#include "drdds/msg/imu_data.hpp"
++
++#include "basic_function.hpp"
++
++void DdsInterface::InitImuChannel() {
++    imu_data_sub_ = node_->create_generic_subscription(
++        "/IMU_DATA", "drdds/msg/ImuData", 10,
++        [this](std::shared_ptr<rclcpp::SerializedMessage> serialized) {
++            drdds::msg::ImuData msg;
++            rclcpp::Serialization<drdds::msg::ImuData> ser;
++            ser.deserialize_message(serialized.get(), &msg);
++            HandlerImuRaw(&msg);
++        });
++}
++
++void DdsInterface::HandlerImuRaw(const void *raw) {
++    const auto &msg = *static_cast<const drdds::msg::ImuData *>(raw);
++    rpy_ = Vec3f(Deg2Rad(msg.data.roll), Deg2Rad(msg.data.pitch), Deg2Rad(msg.data.yaw));
++    acc_ << msg.data.acc_x, msg.data.acc_y, msg.data.acc_z;
++    omega_body_ << msg.data.omega_x, msg.data.omega_y, msg.data.omega_z;
++    imu_ts_ = rclcpp::Time(msg.header.stamp).seconds();
++}
 diff --git a/src/S10_sdk_deploy/interface/robot/hardware/dds_interface.cpp b/src/S10_sdk_deploy/interface/robot/hardware/dds_interface.cpp
 new file mode 100755
-index 0000000..e056679
+index 0000000..a9478ff
 --- /dev/null
 +++ b/src/S10_sdk_deploy/interface/robot/hardware/dds_interface.cpp
-@@ -0,0 +1,163 @@
+@@ -0,0 +1,167 @@
 +/**
 + * @file dds_interface.cpp
 + * @brief DdsInterface 通用部分：构造/析构、状态获取、位置偏移校准
@@ -164,6 +308,10 @@ index 0000000..e056679
 + */
 +
 +#include "hardware/dds_interface.hpp"
++
++#include <rclcpp/executors.hpp>
++#include <rclcpp/time.hpp>
++#include <rclcpp/utilities.hpp>
 +
 +#include "basic_function.hpp"
 +
@@ -320,14 +468,20 @@ index 0000000..e056679
 +void DdsInterface::RefreshRobotData() {
 +}
 diff --git a/src/S10_sdk_deploy/interface/robot/hardware/dds_interface.hpp b/src/S10_sdk_deploy/interface/robot/hardware/dds_interface.hpp
-index fdee0c7..5f71af4 100644
+index fdee0c7..47e9738 100644
 --- a/src/S10_sdk_deploy/interface/robot/hardware/dds_interface.hpp
 +++ b/src/S10_sdk_deploy/interface/robot/hardware/dds_interface.hpp
-@@ -4,9 +4,9 @@
+@@ -1,12 +1,12 @@
+ /**
+  * @file dds_hardware_interface.hpp
+- * @brief hardware interface for dds
++ * @brief hardware interface for dds (type-erased ROS transport)
   * @author DeepRobotics
-  * @version 1.0
-  * @date 2025-11-07
+- * @version 1.0
+- * @date 2025-11-07
 - * 
++ * @version 1.1
++ * @date 2026-12-06
 + *
   * @copyright Copyright (c) 2025  DeepRobotics
 - * 
@@ -335,30 +489,31 @@ index fdee0c7..5f71af4 100644
   */
  
  #pragma once
-@@ -16,12 +16,16 @@
+@@ -16,12 +16,9 @@
  #include "robot_interface.h"
  #include "dds_types.h"
  
-+#include "rclcpp/rclcpp.hpp"
-+
- #include "drdds/msg/joints_data.hpp"
- #include "drdds/msg/joints_data_cmd.hpp"
- #include "drdds/msg/imu_data.hpp"
- #include "drdds/msg/battery_data.hpp"
- 
+-#include "drdds/msg/joints_data.hpp"
+-#include "drdds/msg/joints_data_cmd.hpp"
+-#include "drdds/msg/imu_data.hpp"
+-#include "drdds/msg/battery_data.hpp"
+-
  using namespace dds;
 +using namespace interface;
 +using namespace types;
  
  struct JointConfig {
      float dir;
-@@ -54,224 +58,63 @@ protected:
-     rclcpp::Subscription<drdds::msg::ImuData>::SharedPtr imu_data_sub_;
-     rclcpp::Subscription<drdds::msg::BatteryData>::SharedPtr health_data_sub_;
+@@ -49,229 +46,68 @@ protected:
+     double time_stamp_;
+     float remain_bat;
  
-+    bool IsDataUpdatedFinished();
-+    void ResetPositionOffset();
- 
+-    rclcpp::Publisher<drdds::msg::JointsDataCmd>::SharedPtr joint_cmd_pub_;
+-    rclcpp::Subscription<drdds::msg::JointsData>::SharedPtr joint_data_sub_;
+-    rclcpp::Subscription<drdds::msg::ImuData>::SharedPtr imu_data_sub_;
+-    rclcpp::Subscription<drdds::msg::BatteryData>::SharedPtr health_data_sub_;
+-
+-
 -    bool IsDataUpdatedFinished() {
 -        bool res = data_updated_[0];
 -        for (int i = 0; i < dof_num_; ++i) {
@@ -406,11 +561,25 @@ index fdee0c7..5f71af4 100644
 -            joint_config_[i].offset = Deg2Rad(pos_offset_[i]);
 -        }
 -    }
++    // 类型擦除的 ROS 句柄：头文件不再依赖 rclcpp / drdds 消息模板
++    std::shared_ptr<void> joint_cmd_pub_;
++    std::shared_ptr<void> joint_data_sub_;
++    std::shared_ptr<void> imu_data_sub_;
++    std::shared_ptr<void> health_data_sub_;
++
++    bool IsDataUpdatedFinished();
++    void ResetPositionOffset();
++
 +    // 各通道初始化分散到独立编译单元，降低单翻译单元模板实例化开销
 +    void InitJointCommandChannel();
 +    void InitJointDataChannel();
 +    void InitImuChannel();
 +    void InitBatteryChannel();
++
++    // 反序列化后的回调入口（void* 在实现文件中还原为具体消息类型）
++    void HandlerRaw(const void *msg);
++    void HandlerImuRaw(const void *msg);
++    void HandlerHealthRaw(const void *msg);
  
  public:
      int run_cnt_ = 0;
@@ -624,40 +793,46 @@ index fdee0c7..5f71af4 100644
 +    virtual std::vector<uint16_t> GetJointDataID();
 +
 +    virtual void RefreshRobotData();
-+
-+    virtual void Handler(const drdds::msg::JointsData::SharedPtr msg);
-+
-+    void HandlerIMU(const drdds::msg::ImuData::SharedPtr msg);
-+
-+    void HandlerHealth(const drdds::msg::BatteryData::SharedPtr msg);
  };
-diff --git a/src/S10_sdk_deploy/interface/robot/hardware/robot_impl.cpp b/src/S10_sdk_deploy/interface/robot/hardware/robot_impl.cpp
-new file mode 100755
-index 0000000..b571492
+diff --git a/src/S10_sdk_deploy/interface/robot/hardware/dds_joint_channel.cpp b/src/S10_sdk_deploy/interface/robot/hardware/dds_joint_channel.cpp
+new file mode 100644
+index 0000000..adf0258
 --- /dev/null
-+++ b/src/S10_sdk_deploy/interface/robot/hardware/robot_impl.cpp
-@@ -0,0 +1,157 @@
++++ b/src/S10_sdk_deploy/interface/robot/hardware/dds_joint_channel.cpp
+@@ -0,0 +1,90 @@
 +/**
-+ * @file robot_impl.cpp
-+ * @brief 机器人硬件侧实现合并单元：DDS 通道 + S10 接口 + 工厂
++ * @file dds_joint_channel.cpp
++ * @brief 关节指令/反馈通道（generic pub/sub + 序列化）
 + * @copyright Copyright (c) 2025  DeepRobotics
 + *
-+ * 合并编译可减少 rclcpp/drdds 消息头的重复解析；不改变任何接口语义。
 + */
 +
 +#include "hardware/dds_interface.hpp"
-+#include "hardware/s10_interface.hpp"
-+#include "robot_interface_factory.h"
++
++#include <rclcpp/node.hpp>
++#include <rclcpp/time.hpp>
++#include <rclcpp/generic_publisher.hpp>
++#include <rclcpp/generic_subscription.hpp>
++#include <rclcpp/serialization.hpp>
++
++#include "drdds/msg/joints_data.hpp"
++#include "drdds/msg/joints_data_cmd.hpp"
 +
 +#include "basic_function.hpp"
 +
 +void DdsInterface::InitJointCommandChannel() {
-+    joint_cmd_pub_ = node_->create_publisher<drdds::msg::JointsDataCmd>("/JOINTS_CMD", 10);
++    joint_cmd_pub_ = node_->create_generic_publisher("/JOINTS_CMD", "drdds/msg/JointsDataCmd", 10);
 +}
 +
 +void DdsInterface::InitJointDataChannel() {
-+    joint_data_sub_ = node_->create_subscription<drdds::msg::JointsData>("/JOINTS_DATA", 10,
-+                                std::bind(&DdsInterface::Handler, this, std::placeholders::_1));
++    joint_data_sub_ = node_->create_generic_subscription(
++        "/JOINTS_DATA", "drdds/msg/JointsData", 10,
++        [this](std::shared_ptr<rclcpp::SerializedMessage> serialized) {
++            drdds::msg::JointsData msg;
++            rclcpp::Serialization<drdds::msg::JointsData> ser;
++            ser.deserialize_message(serialized.get(), &msg);
++            HandlerRaw(&msg);
++        });
 +}
 +
 +void DdsInterface::ResetJointError() {
@@ -673,7 +848,10 @@ index 0000000..b571492
 +            msg.data.joints_data[i].control_word = control_word[j];
 +        }
 +        std::cout << "ResetJointError publish!! \n" << std::endl;
-+        joint_cmd_pub_->publish(msg);
++        rclcpp::Serialization<drdds::msg::JointsDataCmd> ser;
++        rclcpp::SerializedMessage serialized;
++        ser.serialize_message(&msg, &serialized);
++        std::static_pointer_cast<rclcpp::GenericPublisher>(joint_cmd_pub_)->publish(serialized);
 +        usleep(10 * 1000);
 +    }
 +}
@@ -692,45 +870,49 @@ index 0000000..b571492
 +        msg.data.joints_data[i].control_word = kIndexMotorControl;
 +    }
 +    std::cout << "SetJointCommand publish!! \n" << std::endl;
-+    joint_cmd_pub_->publish(msg);
++    rclcpp::Serialization<drdds::msg::JointsDataCmd> ser;
++    rclcpp::SerializedMessage serialized;
++    ser.serialize_message(&msg, &serialized);
++    std::static_pointer_cast<rclcpp::GenericPublisher>(joint_cmd_pub_)->publish(serialized);
 +}
 +
-+void DdsInterface::Handler(const drdds::msg::JointsData::SharedPtr msg) {
++void DdsInterface::HandlerRaw(const void *raw) {
++    const auto &msg = *static_cast<const drdds::msg::JointsData *>(raw);
 +    ++run_cnt_;
 +    for (int i = 0; i < dof_num_; ++i) {
-+        joint_pos_(i) = msg->data.joints_data[i].position * joint_dir_[i] + pos_offset_[i] / 180. * M_PI;
-+        joint_vel_(i) = msg->data.joints_data[i].velocity * joint_dir_[i];
-+        joint_tau_(i) = msg->data.joints_data[i].torque * joint_dir_[i];
-+        motor_temperture_(i) = float(msg->data.joints_data[i].motion_temp);
-+        driver_temperture_(i) = float(msg->data.joints_data[i].driver_temp);
-+        driver_status_[i] = msg->data.joints_data[i].status_word;
++        joint_pos_(i) = msg.data.joints_data[i].position * joint_dir_[i] + pos_offset_[i] / 180. * M_PI;
++        joint_vel_(i) = msg.data.joints_data[i].velocity * joint_dir_[i];
++        joint_tau_(i) = msg.data.joints_data[i].torque * joint_dir_[i];
++        motor_temperture_(i) = float(msg.data.joints_data[i].motion_temp);
++        driver_temperture_(i) = float(msg.data.joints_data[i].driver_temp);
++        driver_status_[i] = msg.data.joints_data[i].status_word;
 +        joint_data_id_[i] = uint16_t(run_cnt_);
 +    }
-+    ri_ts_ = rclcpp::Time(msg->header.stamp).seconds();
++    ri_ts_ = rclcpp::Time(msg.header.stamp).seconds();
 +}
+diff --git a/src/S10_sdk_deploy/interface/robot/hardware/s10_interface.cpp b/src/S10_sdk_deploy/interface/robot/hardware/s10_interface.cpp
+new file mode 100644
+index 0000000..6c017d8
+--- /dev/null
++++ b/src/S10_sdk_deploy/interface/robot/hardware/s10_interface.cpp
+@@ -0,0 +1,76 @@
++/**
++ * @file s10_interface.cpp
++ * @brief S10 硬件接口实现
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ */
 +
-+void DdsInterface::InitImuChannel() {
-+    imu_data_sub_ = node_->create_subscription<drdds::msg::ImuData>("/IMU_DATA", 10,
-+                                std::bind(&DdsInterface::HandlerIMU, this, std::placeholders::_1));
-+}
++#include "hardware/s10_interface.hpp"
 +
-+void DdsInterface::HandlerIMU(const drdds::msg::ImuData::SharedPtr msg) {
-+    rpy_ = Vec3f(Deg2Rad(msg->data.roll), Deg2Rad(msg->data.pitch), Deg2Rad(msg->data.yaw));
-+    acc_ << msg->data.acc_x, msg->data.acc_y, msg->data.acc_z;
-+    omega_body_ << msg->data.omega_x, msg->data.omega_y, msg->data.omega_z;
-+    imu_ts_ = rclcpp::Time(msg->header.stamp).seconds();
-+}
++#include <rclcpp/node.hpp>
++#include <rclcpp/time.hpp>
++#include <rclcpp/generic_publisher.hpp>
++#include <rclcpp/serialization.hpp>
 +
-+void DdsInterface::InitBatteryChannel() {
-+    health_data_sub_ = node_->create_subscription<drdds::msg::BatteryData>("/BATTERY_DATA", 10,
-+                                std::bind(&DdsInterface::HandlerHealth, this, std::placeholders::_1));
-+}
++#include "drdds/msg/joints_data_cmd.hpp"
 +
-+void DdsInterface::HandlerHealth(const drdds::msg::BatteryData::SharedPtr msg) {
-+    battery_data_[0] = uint8_t(msg->data[0].battery_level);
-+    remain_bat = battery_data_[0] / 100;
-+    battery_info_[0].battery_level = msg->data[0].battery_level;
-+}
++#include "basic_function.hpp"
 +
 +namespace {
 +constexpr int kS10Dof = 16;
@@ -785,14 +967,10 @@ index 0000000..b571492
 +        msg.data.joints_data[i].kd = input(i, 2);
 +        msg.data.joints_data[i].control_word = kIndexMotorControl;
 +    }
-+    joint_cmd_pub_->publish(msg);
-+}
-+
-+std::shared_ptr<interface::RobotInterface> CreateRobotInterface(RobotName robot_name) {
-+    if (robot_name == RobotName::S10) {
-+        return std::make_shared<S10Interface>("S10");
-+    }
-+    return nullptr;
++    rclcpp::Serialization<drdds::msg::JointsDataCmd> ser;
++    rclcpp::SerializedMessage serialized;
++    ser.serialize_message(&msg, &serialized);
++    std::static_pointer_cast<rclcpp::GenericPublisher>(joint_cmd_pub_)->publish(serialized);
 +}
 diff --git a/src/S10_sdk_deploy/interface/robot/hardware/s10_interface.hpp b/src/S10_sdk_deploy/interface/robot/hardware/s10_interface.hpp
 index 6a0e47f..b674953 100644
@@ -927,7 +1105,7 @@ index 6a0e47f..b674953 100644
 -
 diff --git a/src/S10_sdk_deploy/interface/robot/robot_interface.cpp b/src/S10_sdk_deploy/interface/robot/robot_interface.cpp
 new file mode 100755
-index 0000000..25a41cc
+index 0000000..7624f09
 --- /dev/null
 +++ b/src/S10_sdk_deploy/interface/robot/robot_interface.cpp
 @@ -0,0 +1,21 @@
@@ -940,7 +1118,7 @@ index 0000000..25a41cc
 +
 +#include "robot_interface.h"
 +
-+#include <rclcpp/rclcpp.hpp>
++#include <rclcpp/node.hpp>
 +
 +namespace interface {
 +
@@ -994,6 +1172,32 @@ index 7f2fc5e..c321f3e 100644
          return node_;
      }
      /**
+diff --git a/src/S10_sdk_deploy/interface/robot/robot_interface_factory.cpp b/src/S10_sdk_deploy/interface/robot/robot_interface_factory.cpp
+new file mode 100644
+index 0000000..61e2bfc
+--- /dev/null
++++ b/src/S10_sdk_deploy/interface/robot/robot_interface_factory.cpp
+@@ -0,0 +1,20 @@
++/**
++ * @file robot_interface_factory.cpp
++ * @brief 机器人数据接口工厂实现
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ */
++
++#include "robot_interface_factory.h"
++
++// 与原始 main.cpp 的包含环境保持一致：引入 types/interface 命名空间与工具函数
++#include "state_base.h"
++
++#include "hardware/s10_interface.hpp"
++
++std::shared_ptr<interface::RobotInterface> CreateRobotInterface(RobotName robot_name) {
++    if (robot_name == RobotName::S10) {
++        return std::make_shared<S10Interface>("S10");
++    }
++    return nullptr;
++}
 diff --git a/src/S10_sdk_deploy/interface/robot/robot_interface_factory.h b/src/S10_sdk_deploy/interface/robot/robot_interface_factory.h
 new file mode 100755
 index 0000000..362bef1
@@ -1070,23 +1274,51 @@ index 0000000..94fe84e
 +    std::cerr << "error user command interface! " << std::endl;
 +    exit(0);
 +}
-diff --git a/src/S10_sdk_deploy/interface/user_command/dds_command_impl.cpp b/src/S10_sdk_deploy/interface/user_command/dds_command_impl.cpp
-new file mode 100755
-index 0000000..7039345
+diff --git a/src/S10_sdk_deploy/interface/user_command/dds_command_factory.cpp b/src/S10_sdk_deploy/interface/user_command/dds_command_factory.cpp
+new file mode 100644
+index 0000000..92bf501
 --- /dev/null
-+++ b/src/S10_sdk_deploy/interface/user_command/dds_command_impl.cpp
-@@ -0,0 +1,137 @@
++++ b/src/S10_sdk_deploy/interface/user_command/dds_command_factory.cpp
+@@ -0,0 +1,27 @@
 +/**
-+ * @file dds_command_impl.cpp
-+ * @brief DDS 指令接口合并单元：通用逻辑 + Steer/按键通道 + 工厂
-+ * @copyright Copyright (c) 2026  DeepRobotics
++ * @file dds_command_factory.cpp
++ * @brief DDS 指令接口创建（依赖 ROS 2 / drdds）
++ * @copyright Copyright (c) 2025  DeepRobotics
 + *
-+ * 合并编译可减少 rclcpp/drdds 消息头的重复解析；不改变任何接口语义。
 + */
 +
 +#include "user_command_factory.h"
 +
 +using namespace interface;
++
++#include "dds_command_interface.hpp"
++
++std::shared_ptr<interface::UserCommandInterface> CreateDdsCommandInterface(
++        RobotName robot_name, std::shared_ptr<rclcpp::Node> node) {
++    auto dds_ptr = std::make_shared<DdsCommandInterface>(robot_name);
++    dds_ptr->SetNode(node);
++    return dds_ptr;
++}
++
++void AttachUserCommandNode(const std::shared_ptr<interface::UserCommandInterface> &uc,
++                           std::shared_ptr<rclcpp::Node> node) {
++    auto dds_ptr = std::dynamic_pointer_cast<DdsCommandInterface>(uc);
++    if (dds_ptr) {
++        dds_ptr->SetNode(node);
++    }
++}
+diff --git a/src/S10_sdk_deploy/interface/user_command/dds_command_interface.cpp b/src/S10_sdk_deploy/interface/user_command/dds_command_interface.cpp
+new file mode 100644
+index 0000000..6c77d3d
+--- /dev/null
++++ b/src/S10_sdk_deploy/interface/user_command/dds_command_interface.cpp
+@@ -0,0 +1,51 @@
++/**
++ * @file dds_command_interface.cpp
++ * @brief DDS 指令接口通用部分
++ * @copyright Copyright (c) 2026  DeepRobotics
++ *
++ */
 +
 +#include "dds_command_interface.hpp"
 +
@@ -1098,7 +1330,7 @@ index 0000000..7039345
 +    Stop();
 +}
 +
-+void DdsCommandInterface::SetNode(rclcpp::Node::SharedPtr node) {
++void DdsCommandInterface::SetNode(std::shared_ptr<rclcpp::Node> node) {
 +    node_ = node;
 +}
 +
@@ -1122,8 +1354,8 @@ index 0000000..7039345
 +}
 +
 +void DdsCommandInterface::Stop() {
-+    if (steer_sub_) steer_sub_.reset();
-+    if (key_sub_) key_sub_.reset();
++    steer_sub_.reset();
++    key_sub_.reset();
 +    usr_cmd_->forward_vel_scale = 0.0f;
 +    usr_cmd_->side_vel_scale = 0.0f;
 +    usr_cmd_->turnning_vel_scale = 0.0f;
@@ -1132,92 +1364,57 @@ index 0000000..7039345
 +UserCommand* DdsCommandInterface::GetUserCommand() {
 +    return usr_cmd_;
 +}
-+
-+void DdsCommandInterface::InitSteerSubscription() {
-+    steer_sub_ = node_->create_subscription<drdds::msg::Steer>(
-+        "/STEER", 10,
-+        std::bind(&DdsCommandInterface::SteerCallback, this, std::placeholders::_1));
-+}
-+
-+void DdsCommandInterface::SteerCallback(const drdds::msg::Steer::SharedPtr msg) {
-+    std::lock_guard<std::mutex> lock(cmd_mutex_);
-+    usr_cmd_->forward_vel_scale = msg->data.x;
-+    usr_cmd_->side_vel_scale = msg->data.y;
-+    usr_cmd_->turnning_vel_scale = msg->data.yaw;
-+
-+    static auto last_print = std::chrono::steady_clock::now();
-+    auto now = std::chrono::steady_clock::now();
-+    if (std::chrono::duration<double>(now - last_print).count() >= 0.5) {
-+        last_print = now;
-+        std::cout << "[DDS] Steer X=" << usr_cmd_->forward_vel_scale
-+                  << " Y=" << usr_cmd_->side_vel_scale
-+                  << " Yaw=" << usr_cmd_->turnning_vel_scale << std::endl;
-+    }
-+}
-+
-+void DdsCommandInterface::InitKeySubscription() {
-+    key_sub_ = node_->create_subscription<std_msgs::msg::String>(
-+        "/GAMEPAD_KEY", 10,
-+        std::bind(&DdsCommandInterface::KeyCallback, this, std::placeholders::_1));
-+}
-+
-+void DdsCommandInterface::KeyCallback(const std_msgs::msg::String::SharedPtr msg) {
-+    std::lock_guard<std::mutex> lock(cmd_mutex_);
-+    const std::string& keyStr = msg->data;
-+    std::cout << "[DDS] Key: " << keyStr << std::endl;
-+
-+    if (keyMap.count(keyStr)) {
-+        KeyCode code = keyMap[keyStr];
-+        switch (code) {
-+            case KeyCode::L1:
-+                if (msfb_->GetCurrentState() == RobotMotionState::WaitingForStand
-+                    || msfb_->GetCurrentState() == RobotMotionState::LieDown) {
-+                    usr_cmd_->target_mode = uint8_t(RobotMotionState::StandingUp);
-+                    std::cout << "[DDS][MODE] Standing Up" << std::endl;
-+                }
-+                break;
-+            case KeyCode::L2:
-+                if (msfb_->GetCurrentState() == RobotMotionState::StandingUp) {
-+                    usr_cmd_->target_mode = uint8_t(RobotMotionState::RLControlMode);
-+                    std::cout << "[DDS][MODE] RL Control" << std::endl;
-+                }
-+                break;
-+            case KeyCode::R1:
-+                if (msfb_->GetCurrentState() == RobotMotionState::StandingUp
-+                    || msfb_->GetCurrentState() == RobotMotionState::RLControlMode) {
-+                    usr_cmd_->target_mode = uint8_t(RobotMotionState::LieDown);
-+                    std::cout << "[DDS][MODE] Lie Down" << std::endl;
-+                }
-+                break;
-+            case KeyCode::R2:
-+                usr_cmd_->target_mode = uint8_t(RobotMotionState::JointDamping);
-+                std::cout << "[DDS][MODE] Joint Damping" << std::endl;
-+                break;
-+            default:
-+                break;
-+        }
-+    }
-+}
-+
-+std::shared_ptr<interface::UserCommandInterface> CreateDdsCommandInterface(
-+        RobotName robot_name, std::shared_ptr<rclcpp::Node> node) {
-+    auto dds_ptr = std::make_shared<DdsCommandInterface>(robot_name);
-+    dds_ptr->SetNode(node);
-+    return dds_ptr;
-+}
-+
-+void AttachUserCommandNode(const std::shared_ptr<interface::UserCommandInterface> &uc,
-+                           std::shared_ptr<rclcpp::Node> node) {
-+    auto dds_ptr = std::dynamic_pointer_cast<DdsCommandInterface>(uc);
-+    if (dds_ptr) {
-+        dds_ptr->SetNode(node);
-+    }
-+}
 diff --git a/src/S10_sdk_deploy/interface/user_command/dds_command_interface.hpp b/src/S10_sdk_deploy/interface/user_command/dds_command_interface.hpp
-index 589e886..52ef92c 100644
+index 589e886..a8d16f2 100644
 --- a/src/S10_sdk_deploy/interface/user_command/dds_command_interface.hpp
 +++ b/src/S10_sdk_deploy/interface/user_command/dds_command_interface.hpp
-@@ -37,121 +37,34 @@ private:
+@@ -1,10 +1,9 @@
+ /**
+  * @file dds_command_interface.hpp
+- * @brief DDS-based user command interface via ROS 2 topic subscription
+- *        参考 basic_server 发出端，订阅 /STEER 和 /GAMEPAD_KEY 话题
++ * @brief DDS-based user command interface via ROS 2 generic subscriptions
+  * @author DeepRobotics
+- * @version 2.0
+- * @date 2026-08-27
++ * @version 2.1
++ * @date 2026-12-06
+  *
+  * @copyright Copyright (c) 2026  DeepRobotics
+  *
+@@ -12,146 +11,58 @@
+ #pragma once
+ 
+ #include "user_command_interface.h"
+-#include "drdds/msg/steer.hpp"
+-#include "std_msgs/msg/string.hpp"
+-#include "rclcpp/rclcpp.hpp"
+ 
+ #include <chrono>
+ #include <cstring>
+ #include <iostream>
++#include <memory>
+ #include <mutex>
+ #include <string>
+ #include <unordered_map>
+ 
++namespace rclcpp { class Node; }
++
+ using namespace interface;
+ using namespace types;
+ 
+ class DdsCommandInterface : public UserCommandInterface {
+ private:
+-    rclcpp::Node::SharedPtr node_;
+-    rclcpp::Subscription<drdds::msg::Steer>::SharedPtr steer_sub_;
+-    rclcpp::Subscription<std_msgs::msg::String>::SharedPtr key_sub_;
++    std::shared_ptr<rclcpp::Node> node_;
++    // 类型擦除的 ROS 句柄：头文件不依赖 rclcpp / 消息模板
++    std::shared_ptr<void> steer_sub_;
++    std::shared_ptr<void> key_sub_;
+ 
+     std::mutex cmd_mutex_;
+ 
      // 按键名 → KeyCode 映射（与 gamepad_interface.hpp 保持一致，兼容 G20/G12）
      static std::unordered_map<std::string, KeyCode> keyMap;
  
@@ -1277,13 +1474,12 @@ index 589e886..52ef92c 100644
 -            }
 -        }
 -    }
-+    // 话题订阅初始化分散到独立编译单元
 +    void InitSteerSubscription();
 +    void InitKeySubscription();
 +
-+    void SteerCallback(const drdds::msg::Steer::SharedPtr msg);
-+
-+    void KeyCallback(const std_msgs::msg::String::SharedPtr msg);
++    // 反序列化后的回调入口
++    void SteerRaw(const void *msg);
++    void KeyRaw(const void *msg);
  
  public:
 -    DdsCommandInterface(RobotName robot_name) : UserCommandInterface(robot_name) {
@@ -1298,7 +1494,7 @@ index 589e886..52ef92c 100644
  
      /**
       * @brief 设置 ROS 2 节点（需在 Start 前调用）
-      * @param node  共享的 rclcpp 节点指针
+-     * @param node  共享的 rclcpp 节点指针
       */
 -    void SetNode(rclcpp::Node::SharedPtr node) {
 -        node_ = node;
@@ -1341,7 +1537,7 @@ index 589e886..52ef92c 100644
 -    UserCommand* GetUserCommand() override {
 -        return usr_cmd_;
 -    }
-+    void SetNode(rclcpp::Node::SharedPtr node);
++    void SetNode(std::shared_ptr<rclcpp::Node> node);
 +
 +    void Start() override;
 +
@@ -1356,6 +1552,126 @@ index 589e886..52ef92c 100644
      {"G20_KEY_L1", KeyCode::L1},
      {"G20_KEY_L2", KeyCode::L2},
      {"G20_KEY_R1", KeyCode::R1},
+diff --git a/src/S10_sdk_deploy/interface/user_command/dds_key_channel.cpp b/src/S10_sdk_deploy/interface/user_command/dds_key_channel.cpp
+new file mode 100644
+index 0000000..c52de7b
+--- /dev/null
++++ b/src/S10_sdk_deploy/interface/user_command/dds_key_channel.cpp
+@@ -0,0 +1,65 @@
++/**
++ * @file dds_key_channel.cpp
++ * @brief /GAMEPAD_KEY 按键订阅与回调（generic subscription + 序列化）
++ * @copyright Copyright (c) 2026  DeepRobotics
++ *
++ */
++
++#include "dds_command_interface.hpp"
++
++#include <rclcpp/node.hpp>
++#include <rclcpp/time.hpp>
++#include <rclcpp/generic_subscription.hpp>
++#include <rclcpp/serialization.hpp>
++
++#include "std_msgs/msg/string.hpp"
++
++void DdsCommandInterface::InitKeySubscription() {
++    key_sub_ = node_->create_generic_subscription(
++        "/GAMEPAD_KEY", "std_msgs/msg/String", 10,
++        [this](std::shared_ptr<rclcpp::SerializedMessage> serialized) {
++            std_msgs::msg::String msg;
++            rclcpp::Serialization<std_msgs::msg::String> ser;
++            ser.deserialize_message(serialized.get(), &msg);
++            KeyRaw(&msg);
++        });
++}
++
++void DdsCommandInterface::KeyRaw(const void *raw) {
++    const auto &msg = *static_cast<const std_msgs::msg::String *>(raw);
++    std::lock_guard<std::mutex> lock(cmd_mutex_);
++    const std::string& keyStr = msg.data;
++    std::cout << "[DDS] Key: " << keyStr << std::endl;
++
++    if (keyMap.count(keyStr)) {
++        KeyCode code = keyMap[keyStr];
++        switch (code) {
++            case KeyCode::L1:
++                if (msfb_->GetCurrentState() == RobotMotionState::WaitingForStand
++                    || msfb_->GetCurrentState() == RobotMotionState::LieDown) {
++                    usr_cmd_->target_mode = uint8_t(RobotMotionState::StandingUp);
++                    std::cout << "[DDS][MODE] Standing Up" << std::endl;
++                }
++                break;
++            case KeyCode::L2:
++                if (msfb_->GetCurrentState() == RobotMotionState::StandingUp) {
++                    usr_cmd_->target_mode = uint8_t(RobotMotionState::RLControlMode);
++                    std::cout << "[DDS][MODE] RL Control" << std::endl;
++                }
++                break;
++            case KeyCode::R1:
++                if (msfb_->GetCurrentState() == RobotMotionState::StandingUp
++                    || msfb_->GetCurrentState() == RobotMotionState::RLControlMode) {
++                    usr_cmd_->target_mode = uint8_t(RobotMotionState::LieDown);
++                    std::cout << "[DDS][MODE] Lie Down" << std::endl;
++                }
++                break;
++            case KeyCode::R2:
++                usr_cmd_->target_mode = uint8_t(RobotMotionState::JointDamping);
++                std::cout << "[DDS][MODE] Joint Damping" << std::endl;
++                break;
++            default:
++                break;
++        }
++    }
++}
+diff --git a/src/S10_sdk_deploy/interface/user_command/dds_steer_channel.cpp b/src/S10_sdk_deploy/interface/user_command/dds_steer_channel.cpp
+new file mode 100644
+index 0000000..e9bffb5
+--- /dev/null
++++ b/src/S10_sdk_deploy/interface/user_command/dds_steer_channel.cpp
+@@ -0,0 +1,43 @@
++/**
++ * @file dds_steer_channel.cpp
++ * @brief /STEER 轴指令订阅与回调（generic subscription + 序列化）
++ * @copyright Copyright (c) 2026  DeepRobotics
++ *
++ */
++
++#include "dds_command_interface.hpp"
++
++#include <rclcpp/node.hpp>
++#include <rclcpp/time.hpp>
++#include <rclcpp/generic_subscription.hpp>
++#include <rclcpp/serialization.hpp>
++
++#include "drdds/msg/steer.hpp"
++
++void DdsCommandInterface::InitSteerSubscription() {
++    steer_sub_ = node_->create_generic_subscription(
++        "/STEER", "drdds/msg/Steer", 10,
++        [this](std::shared_ptr<rclcpp::SerializedMessage> serialized) {
++            drdds::msg::Steer msg;
++            rclcpp::Serialization<drdds::msg::Steer> ser;
++            ser.deserialize_message(serialized.get(), &msg);
++            SteerRaw(&msg);
++        });
++}
++
++void DdsCommandInterface::SteerRaw(const void *raw) {
++    const auto &msg = *static_cast<const drdds::msg::Steer *>(raw);
++    std::lock_guard<std::mutex> lock(cmd_mutex_);
++    usr_cmd_->forward_vel_scale = msg.data.x;
++    usr_cmd_->side_vel_scale = msg.data.y;
++    usr_cmd_->turnning_vel_scale = msg.data.yaw;
++
++    static auto last_print = std::chrono::steady_clock::now();
++    auto now = std::chrono::steady_clock::now();
++    if (std::chrono::duration<double>(now - last_print).count() >= 0.5) {
++        last_print = now;
++        std::cout << "[DDS] Steer X=" << usr_cmd_->forward_vel_scale
++                  << " Y=" << usr_cmd_->side_vel_scale
++                  << " Yaw=" << usr_cmd_->turnning_vel_scale << std::endl;
++    }
++}
 diff --git a/src/S10_sdk_deploy/interface/user_command/user_command_factory.h b/src/S10_sdk_deploy/interface/user_command/user_command_factory.h
 new file mode 100755
 index 0000000..cfe1685
@@ -1447,18 +1763,18 @@ index ebc459a..6c47974 100644
  }
 diff --git a/src/S10_sdk_deploy/run_policy/policy_gains.cpp b/src/S10_sdk_deploy/run_policy/policy_gains.cpp
 new file mode 100755
-index 0000000..5b71729
+index 0000000..f8890e5
 --- /dev/null
 +++ b/src/S10_sdk_deploy/run_policy/policy_gains.cpp
 @@ -0,0 +1,9 @@
 +#include "policy_gains.hpp"
 +
 +std::array<float, 4> S10DefaultKp() {
-+    return {80.f, 80.f, 80.f, 0.f};
++    return {81.f, 80.f, 80.f, 0.f};
 +}
 +
 +std::array<float, 4> S10DefaultKd() {
-+    return {2.f, 2.f, 2.f, 0.8f};
++    return {2.1f, 2.f, 2.f, 0.8f};
 +}
 diff --git a/src/S10_sdk_deploy/run_policy/policy_gains.hpp b/src/S10_sdk_deploy/run_policy/policy_gains.hpp
 new file mode 100755
@@ -2751,10 +3067,10 @@ index fb30e58..0c8ca3c 100644
  };
 diff --git a/src/S10_sdk_deploy/state_machine/quadruped_wheel/qw_state_machine.cpp b/src/S10_sdk_deploy/state_machine/quadruped_wheel/qw_state_machine.cpp
 new file mode 100755
-index 0000000..d4b5575
+index 0000000..850e554
 --- /dev/null
 +++ b/src/S10_sdk_deploy/state_machine/quadruped_wheel/qw_state_machine.cpp
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,115 @@
 +/**
 + * @file qw_state_machine.cpp
 + * @brief for robot to switch control state by user command input
@@ -2768,7 +3084,11 @@ index 0000000..d4b5575
 +
 +#include "quadruped_wheel/qw_state_machine.hpp"
 +
++#include "../../app_runner.hpp"
++
 +#include <iostream>
++
++#include <rclcpp/utilities.hpp>
 +
 +#include "user_command_factory.h"
 +#include "robot_interface_factory.h"
@@ -2850,6 +3170,22 @@ index 0000000..d4b5575
 +    }
 +
 +};
++
++std::shared_ptr<StateMachineBase> CreateS10StateMachine() {
++    // 控制方式在这里集中选择：kKeyBoard / kGamepad / kDDS
++    return std::make_shared<qw::QwStateMachine>(RobotName::S10, RemoteCommandType::kKeyBoard);
++}
++
++int RunS10Application() {
++    std::cout << "State Machine Start Running" << std::endl;
++    rclcpp::init(0, 0);
++    std::shared_ptr<StateMachineBase> fsm = CreateS10StateMachine();
++    fsm->Start();
++    fsm->Run();
++    fsm->Stop();
++    rclcpp::shutdown();
++    return 0;
++}
 diff --git a/src/S10_sdk_deploy/state_machine/quadruped_wheel/qw_state_machine.hpp b/src/S10_sdk_deploy/state_machine/quadruped_wheel/qw_state_machine.hpp
 index 2417904..081cce8 100644
 --- a/src/S10_sdk_deploy/state_machine/quadruped_wheel/qw_state_machine.hpp
@@ -3644,10 +3980,10 @@ index 0000000..c29cd09
 +MotionStateFeedback StateBase::msfb_ = MotionStateFeedback();
 diff --git a/src/S10_sdk_deploy/state_machine/state_machine_base.cpp b/src/S10_sdk_deploy/state_machine/state_machine_base.cpp
 new file mode 100755
-index 0000000..ff7ffa3
+index 0000000..f7f742f
 --- /dev/null
 +++ b/src/S10_sdk_deploy/state_machine/state_machine_base.cpp
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,53 @@
 +/**
 + * @file state_machine_base.cpp
 + * @brief state machine base class for different robot state machine control
@@ -3661,7 +3997,8 @@ index 0000000..ff7ffa3
 +
 +#include "state_machine_base.h"
 +
-+#include <rclcpp/rclcpp.hpp>
++#include <rclcpp/executors.hpp>
++#include <rclcpp/utilities.hpp>
 +
 +void StateMachineBase::Run() {
 +    run_thread_ = std::thread(&StateMachineBase::RunThread, this);
@@ -3751,15 +4088,68 @@ index dc8ed52..e196f00 100644
      virtual void Stop() = 0;
  
 diff --git a/src/drdds/CMakeLists.txt b/src/drdds/CMakeLists.txt
-index e9b9e23..29c94d8 100755
+index e9b9e23..c4b5523 100755
 --- a/src/drdds/CMakeLists.txt
 +++ b/src/drdds/CMakeLists.txt
-@@ -19,6 +19,8 @@ if(POLICY CMP0148)
+@@ -19,11 +19,27 @@ if(POLICY CMP0148)
    cmake_policy(SET CMP0148 OLD)
  endif()
  
 +# C++ SDK 不需要 Python 绑定：关闭 rosidl_generator_py 的发现（仅影响本包构建）
 +set(CMAKE_DISABLE_FIND_PACKAGE_rosidl_generator_py TRUE)
  find_package(ament_cmake REQUIRED)
++
++
++
++
++
++
  find_package(rosidl_default_generators REQUIRED)
  find_package(geometry_msgs REQUIRED)
+ find_package(std_msgs REQUIRED)
+ find_package(sensor_msgs REQUIRED)
++# 生成的消息胶水代码使用 -O1：不影响应用控制路径，降低编译开销
++add_compile_options(-O1)
++# 生成消息源文件统一批处理，减少进程数与重复解析
++if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.16")
++  set(CMAKE_UNITY_BUILD ON)
++  set(CMAKE_UNITY_BUILD_BATCH_SIZE 64)
++endif()
++
+ 
+ file(GLOB_RECURSE MSG_FILES RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/msg" "msg/*.msg")
+ list(TRANSFORM MSG_FILES PREPEND "msg/")
+@@ -40,3 +56,18 @@ rosidl_generate_interfaces(${PROJECT_NAME}
+ ament_export_dependencies(rosidl_default_runtime)
+ ament_package()
+ 
++
++# fastrtps_c / introspection_cpp 在 Humble 的 unity 合并下存在重复定义，单独编译；
++# fastrtps_cpp 以 batch 16 unity 编译，减少对象数与调度开销。
++if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.16")
++  foreach(_t drdds__rosidl_typesupport_fastrtps_c drdds__rosidl_typesupport_introspection_cpp)
++    if(TARGET ${_t})
++      set_target_properties(${_t} PROPERTIES UNITY_BUILD OFF)
++    endif()
++  endforeach()
++endif()
++if(TARGET drdds__rosidl_typesupport_fastrtps_cpp)
++  set_target_properties(drdds__rosidl_typesupport_fastrtps_cpp PROPERTIES
++    UNITY_BUILD ON
++    UNITY_BUILD_BATCH_SIZE 16)
++endif()
+diff --git a/tools/fast_build/CMakeLists.txt b/tools/fast_build/CMakeLists.txt
+new file mode 100644
+index 0000000..ffdccbd
+--- /dev/null
++++ b/tools/fast_build/CMakeLists.txt
+@@ -0,0 +1,9 @@
++cmake_minimum_required(VERSION 3.16)
++project(s10_fast_workspace LANGUAGES C CXX)
++if(NOT CMAKE_BUILD_TYPE)
++  set(CMAKE_BUILD_TYPE Release)
++endif()
++find_package(Python3 REQUIRED COMPONENTS Interpreter Development NumPy)
++set(S10_DRDDS_IN_TREE TRUE CACHE BOOL "" FORCE)
++add_subdirectory(../../src/drdds drdds)
++add_subdirectory(../../src/S10_sdk_deploy s10_sdk_deploy)

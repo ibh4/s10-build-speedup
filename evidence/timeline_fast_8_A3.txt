@@ -1,0 +1,12 @@
+fast 8c A3 timeline
+cpu_object_s=21.95 wall_s=3.87 objects=19
+end= 3.68 dur= 1.94 s10_policy_runner.cpp.o
+end= 3.65 dur= 1.94 qw_state_machine.cpp.o
+end= 3.23 dur= 2.70 unity_0_cxx.cxx.o
+end= 3.21 dur= 3.21 unity_0_cxx.cxx.o
+end= 3.21 dur= 1.86 state_machine_base.cpp.o
+end= 2.96 dur= 2.43 unity_0_cxx.cxx.o
+end= 2.83 dur= 0.10 main.cpp.o
+end= 2.83 dur= 0.40 skydroid_gamepad.cpp.o
+end= 2.73 dur= 0.24 udp_receiver.cpp.o
+end= 2.49 dur= 0.41 retroid_gamepad.cpp.o
