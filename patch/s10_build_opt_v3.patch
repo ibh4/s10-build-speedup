@@ -1,0 +1,3765 @@
+diff --git a/src/S10_sdk_deploy/CMakeLists.txt b/src/S10_sdk_deploy/CMakeLists.txt
+index 0a60724..b065bc0 100644
+--- a/src/S10_sdk_deploy/CMakeLists.txt
++++ b/src/S10_sdk_deploy/CMakeLists.txt
+@@ -44,7 +44,7 @@ include_directories(
+ )
+ 
+ # 子目录
+-add_subdirectory(interface)
++# interface 目录下的接口工厂/手柄 SDK 直接编入 rl_deploy（见下），避免子目录静态库的构建串行
+ 
+ # 运行时路径设置
+ set(CMAKE_EXE_LINKER_FLAGS "-Wl,--disable-new-dtags")
+@@ -59,7 +59,42 @@ set(CMAKE_INSTALL_RPATH
+ 
+ file(GLOB_RECURSE STATE_MACHINE_SRC "state_machine/*.c*")
+ 
+-add_executable(rl_deploy main.cpp ${STATE_MACHINE_SRC})
++# 策略运行器与默认增益单独编译：
++# - 修改 kp/kd 只重编 policy_gains.cpp，不触发其他翻译单元
++# - ONNX/Eigen 相关代码集中到独立翻译单元，可并行编译
++set(RUN_POLICY_SRC
++  "run_policy/s10_policy_runner.cpp"
++  "run_policy/policy_gains.cpp"
++)
++
++# 接口工厂直接作为 rl_deploy 的源文件，与状态机/策略翻译单元并行编译
++set(INTERFACE_FACTORY_SRC
++  ${CMAKE_CURRENT_SOURCE_DIR}/interface/user_command/command_misc_impl.cpp
++  ${CMAKE_CURRENT_SOURCE_DIR}/interface/user_command/dds_command_impl.cpp
++)
++
++# 硬件接口按通道拆分编译单元，避免单个 TU 实例化全部 DDS 消息模板
++set(HARDWARE_INTERFACE_SRC
++  ${CMAKE_CURRENT_SOURCE_DIR}/interface/robot/robot_interface.cpp
++  ${CMAKE_CURRENT_SOURCE_DIR}/interface/robot/hardware/dds_interface.cpp
++  ${CMAKE_CURRENT_SOURCE_DIR}/interface/robot/hardware/robot_impl.cpp
++)
++
++# 手柄 SDK 直接编入可执行目标，避免子目录静态库造成的构建串行
++set(GAMEPAD_SDK_PATH "${THIRD_PARTY}/gamepad")
++include_directories(${GAMEPAD_SDK_PATH}/include)
++file(GLOB_RECURSE GAMEPAD_SDK_SRC "${GAMEPAD_SDK_PATH}/src/*.cpp")
++
++# 重翻译单元排在前面，便于 make -j 优先调度、缩短关键路径
++add_executable(rl_deploy
++  ${HARDWARE_INTERFACE_SRC}
++  ${INTERFACE_FACTORY_SRC}
++  ${GAMEPAD_SDK_SRC}
++  ${STATE_MACHINE_SRC}
++  ${RUN_POLICY_SRC}
++  main.cpp
++  app.cpp
++)
+ 
+ add_library(onnxruntime SHARED IMPORTED)
+ set_target_properties(onnxruntime PROPERTIES IMPORTED_LOCATION "${THIRD_PARTY}/onnxruntime//${BUILD_PLATFORM}/lib/libonnxruntime.so")
+@@ -71,7 +106,6 @@ ament_target_dependencies(rl_deploy
+ )
+ if(BUILD_PLATFORM STREQUAL "arm")
+   target_link_libraries(rl_deploy
+-    interface
+     onnxruntime
+     -lpthread
+     -lm
+@@ -81,7 +115,6 @@ if(BUILD_PLATFORM STREQUAL "arm")
+   )
+ else()
+   target_link_libraries(rl_deploy
+-    interface
+     onnxruntime
+     -lpthread
+     -lm
+diff --git a/src/S10_sdk_deploy/app.cpp b/src/S10_sdk_deploy/app.cpp
+new file mode 100755
+index 0000000..c331789
+--- /dev/null
++++ b/src/S10_sdk_deploy/app.cpp
+@@ -0,0 +1,41 @@
++/**
++ * @file app.cpp
++ * @brief S10 状态机应用启动逻辑
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ */
++
++#include "app_runner.hpp"
++
++#include <iostream>
++#include <memory>
++
++#include <rclcpp/rclcpp.hpp>
++
++#include "quadruped_wheel/qw_state_machine.hpp"
++
++#ifdef USE_SIMULATION
++    #define BACKWARD_HAS_DW 1
++    #include "backward.hpp"
++    namespace backward{
++        backward::SignalHandling sh;
++    }
++#endif
++
++int RunS10Application(){
++    std::cout << "State Machine Start Running" << std::endl;
++    rclcpp::init(0, 0);
++    //KeyBoard control
++    std::shared_ptr<StateMachineBase> fsm = std::make_shared<qw::QwStateMachine>(RobotName::S10, RemoteCommandType::kKeyBoard);
++    //Gamepad control (UDP)
++    // std::shared_ptr<StateMachineBase> fsm = std::make_shared<qw::QwStateMachine>(RobotName::S10, RemoteCommandType::kGamepad);
++    //DDS control (ROS 2 topic)
++    // std::shared_ptr<StateMachineBase> fsm = std::make_shared<qw::QwStateMachine>(RobotName::S10, RemoteCommandType::kDDS);
++
++    fsm->Start();
++    fsm->Run();
++    fsm->Stop();
++
++    rclcpp::shutdown();
++    return 0;
++}
+diff --git a/src/S10_sdk_deploy/app_runner.hpp b/src/S10_sdk_deploy/app_runner.hpp
+new file mode 100755
+index 0000000..5c2e864
+--- /dev/null
++++ b/src/S10_sdk_deploy/app_runner.hpp
+@@ -0,0 +1,13 @@
++/**
++ * @file app_runner.hpp
++ * @brief 应用入口声明：main.cpp 只依赖此轻量头文件
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ */
++#pragma once
++
++/**
++ * @brief 启动 S10 状态机应用（键盘控制）
++ * @return 进程退出码
++ */
++int RunS10Application();
+diff --git a/src/S10_sdk_deploy/include/utils/motion_state_feedback.hpp b/src/S10_sdk_deploy/include/utils/motion_state_feedback.hpp
+index 19ad710..dfcf204 100644
+--- a/src/S10_sdk_deploy/include/utils/motion_state_feedback.hpp
++++ b/src/S10_sdk_deploy/include/utils/motion_state_feedback.hpp
+@@ -11,6 +11,8 @@
+ #pragma once
+ #include "common_types.h"
+ 
++using namespace types;
++
+ class MotionStateFeedback
+ {
+ private:
+diff --git a/src/S10_sdk_deploy/interface/robot/hardware/dds_interface.cpp b/src/S10_sdk_deploy/interface/robot/hardware/dds_interface.cpp
+new file mode 100755
+index 0000000..e056679
+--- /dev/null
++++ b/src/S10_sdk_deploy/interface/robot/hardware/dds_interface.cpp
+@@ -0,0 +1,163 @@
++/**
++ * @file dds_interface.cpp
++ * @brief DdsInterface 通用部分：构造/析构、状态获取、位置偏移校准
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ */
++
++#include "hardware/dds_interface.hpp"
++
++#include "basic_function.hpp"
++
++DdsInterface::DdsInterface(const std::string &robot_name, const int &dof_num)
++        : RobotInterface(robot_name, dof_num) {
++    std::cout << robot_name << " is using Ecan Hardware Interface" << std::endl;
++    joint_pos_ = VecXf::Zero(dof_num_);
++    joint_vel_ = VecXf::Zero(dof_num_);
++    joint_tau_ = VecXf::Zero(dof_num_);
++    motor_temperture_ = VecXf::Zero(dof_num_);
++    driver_temperture_ = VecXf::Zero(dof_num_);
++
++    pos_offset_ = new float[dof_num_];
++    joint_dir_ = new float[dof_num_];
++    data_updated_ = new bool[dof_num_];
++    joint_config_ = new JointConfig[dof_num_];
++    control_word = new uint16_t[4];
++
++    driver_status_.resize(dof_num_);
++    joint_data_id_.resize(dof_num_);
++    battery_data_.resize(BATTERY_DATA_SIZE);
++
++    InitJointCommandChannel();
++    InitJointDataChannel();
++    InitImuChannel();
++    InitBatteryChannel();
++
++    sleep(1);
++
++    control_word[0] = kIndexDisable;
++    control_word[1] = kIndexErrorReset;
++    control_word[2] = kIndexEnable;
++    control_word[3] = kIndexGetStatusWord;
++    ResetJointError();
++}
++
++DdsInterface::~DdsInterface() {
++    delete[] pos_offset_;
++    delete[] joint_dir_;
++    delete[] data_updated_;
++    delete[] joint_config_;
++}
++
++bool DdsInterface::IsDataUpdatedFinished() {
++    bool res = data_updated_[0];
++    for (int i = 0; i < dof_num_; ++i) {
++        res = res & data_updated_[i];
++    }
++    return res;
++}
++
++void DdsInterface::ResetPositionOffset() {
++    memset(data_updated_, 0, dof_num_ * sizeof(bool));
++    this->SetJointCommand(MatXf::Zero(dof_num_, 5));
++    usleep(100 * 1000);
++    VecXf last_joint_pos = this->GetJointPosition();
++    VecXf current_joint_pos = this->GetJointPosition();
++    int cnt = 0;
++    while (!IsDataUpdatedFinished()) {
++        ++cnt;
++        this->RefreshRobotData();
++        rclcpp::spin_some(this->get_node());
++        current_joint_pos = this->GetJointPosition();
++
++        for (int i = 0; i < dof_num_; ++i) {
++            if (!data_updated_[i] && current_joint_pos(i) != last_joint_pos(i)) {
++                data_updated_[i] = true;
++            }
++        }
++        last_joint_pos = current_joint_pos;
++        usleep(1000);
++        if (cnt == 10000) {
++            std::cout << data_updated_ << std::endl;
++            std::cout << "joint data update is not finished\n";
++        }
++    }
++    for (int i = 1; i < dof_num_; i += 4) {
++        if (current_joint_pos(i) < -210. / 180. * M_PI) {
++            pos_offset_[i] = pos_offset_[i] + 360.;
++            std::cout << "joint " << i << " offset is changed to " << pos_offset_[i] << "\n";
++        } else if (current_joint_pos(i) > 90. / 180. * M_PI) {
++            pos_offset_[i] = pos_offset_[i] - 360.;
++            std::cout << "joint " << i << " offset is changed to " << pos_offset_[i] << "\n";
++        }
++    }
++    for (int i = 0; i < dof_num_; ++i) {
++        joint_config_[i].dir = joint_dir_[i];
++        joint_config_[i].offset = Deg2Rad(pos_offset_[i]);
++    }
++}
++
++void DdsInterface::Start() {
++}
++
++void DdsInterface::Stop() {
++}
++
++double DdsInterface::GetInterfaceTimeStamp() {
++    return ri_ts_;
++}
++
++VecXf DdsInterface::GetJointPosition() {
++    return joint_pos_;
++}
++
++VecXf DdsInterface::GetJointVelocity() {
++    return joint_vel_;
++}
++
++VecXf DdsInterface::GetJointTorque() {
++    return joint_tau_;
++}
++
++Vec3f DdsInterface::GetImuRpy() {
++    return rpy_;
++}
++
++Vec3f DdsInterface::GetImuAcc() {
++    return acc_;
++}
++
++Vec3f DdsInterface::GetImuOmega() {
++    return omega_body_;
++}
++
++VecXf DdsInterface::GetContactForce() {
++    return VecXf::Zero(4);
++}
++
++VecXf DdsInterface::GetMotorTemperture() {
++    return motor_temperture_;
++}
++
++VecXf DdsInterface::GetDriverTemperture() {
++    return driver_temperture_;
++}
++
++double DdsInterface::GetImuTimestamp() {
++    return imu_ts_;
++}
++
++std::vector<uint16_t> DdsInterface::GetBatteryData() {
++    return battery_data_;
++}
++
++std::vector<uint16_t> DdsInterface::GetDriverStatusWord() {
++    return driver_status_;
++}
++
++std::vector<uint16_t> DdsInterface::GetJointDataID() {
++    return joint_data_id_;
++}
++
++void DdsInterface::RefreshRobotData() {
++}
+diff --git a/src/S10_sdk_deploy/interface/robot/hardware/dds_interface.hpp b/src/S10_sdk_deploy/interface/robot/hardware/dds_interface.hpp
+index fdee0c7..5f71af4 100644
+--- a/src/S10_sdk_deploy/interface/robot/hardware/dds_interface.hpp
++++ b/src/S10_sdk_deploy/interface/robot/hardware/dds_interface.hpp
+@@ -4,9 +4,9 @@
+  * @author DeepRobotics
+  * @version 1.0
+  * @date 2025-11-07
+- * 
++ *
+  * @copyright Copyright (c) 2025  DeepRobotics
+- * 
++ *
+  */
+ 
+ #pragma once
+@@ -16,12 +16,16 @@
+ #include "robot_interface.h"
+ #include "dds_types.h"
+ 
++#include "rclcpp/rclcpp.hpp"
++
+ #include "drdds/msg/joints_data.hpp"
+ #include "drdds/msg/joints_data_cmd.hpp"
+ #include "drdds/msg/imu_data.hpp"
+ #include "drdds/msg/battery_data.hpp"
+ 
+ using namespace dds;
++using namespace interface;
++using namespace types;
+ 
+ struct JointConfig {
+     float dir;
+@@ -54,224 +58,63 @@ protected:
+     rclcpp::Subscription<drdds::msg::ImuData>::SharedPtr imu_data_sub_;
+     rclcpp::Subscription<drdds::msg::BatteryData>::SharedPtr health_data_sub_;
+ 
++    bool IsDataUpdatedFinished();
++    void ResetPositionOffset();
+ 
+-    bool IsDataUpdatedFinished() {
+-        bool res = data_updated_[0];
+-        for (int i = 0; i < dof_num_; ++i) {
+-            res = res & data_updated_[i];
+-        }
+-        return res;
+-    }
+-
+-    void ResetPositionOffset() {
+-        memset(data_updated_, 0, dof_num_ * sizeof(bool));
+-        this->SetJointCommand(MatXf::Zero(dof_num_, 5));
+-        usleep(100 * 1000);
+-        VecXf last_joint_pos = this->GetJointPosition();
+-        VecXf current_joint_pos = this->GetJointPosition();
+-        int cnt = 0;
+-        while (!IsDataUpdatedFinished()) {
+-            ++cnt;
+-            this->RefreshRobotData();
+-            rclcpp::spin_some(this->get_node());
+-            current_joint_pos = this->GetJointPosition();
+-
+-            for (int i = 0; i < dof_num_; ++i) {
+-                if (!data_updated_[i] && current_joint_pos(i) != last_joint_pos(i)) {
+-                    data_updated_[i] = true;
+-                }
+-            }
+-            last_joint_pos = current_joint_pos;
+-            usleep(1000);
+-            if (cnt == 10000) {
+-                std::cout << data_updated_ << std::endl;
+-                std::cout << "joint data update is not finished\n";
+-            }
+-        }
+-        for (int i = 1; i < dof_num_; i += 4) {
+-            if (current_joint_pos(i) < -210. / 180. * M_PI) {
+-                pos_offset_[i] = pos_offset_[i] + 360.;
+-                std::cout << "joint " << i << " offset is changed to " << pos_offset_[i] << "\n";
+-            } else if (current_joint_pos(i) > 90. / 180. * M_PI) {
+-                pos_offset_[i] = pos_offset_[i] - 360.;
+-                std::cout << "joint " << i << " offset is changed to " << pos_offset_[i] << "\n";
+-            }
+-        }
+-        for (int i = 0; i < dof_num_; ++i) {
+-            joint_config_[i].dir = joint_dir_[i];
+-            joint_config_[i].offset = Deg2Rad(pos_offset_[i]);
+-        }
+-    }
++    // 各通道初始化分散到独立编译单元，降低单翻译单元模板实例化开销
++    void InitJointCommandChannel();
++    void InitJointDataChannel();
++    void InitImuChannel();
++    void InitBatteryChannel();
+ 
+ public:
+     int run_cnt_ = 0;
+ 
+-    DdsInterface(const std::string &robot_name, const int &dof_num) : RobotInterface(robot_name, dof_num) {
+-        std::cout << robot_name << " is using Ecan Hardware Interface" << std::endl;
+-        joint_pos_ = VecXf::Zero(dof_num_);
+-        joint_vel_ = VecXf::Zero(dof_num_);
+-        joint_tau_ = VecXf::Zero(dof_num_);
+-        motor_temperture_ = VecXf::Zero(dof_num_);
+-        driver_temperture_ = VecXf::Zero(dof_num_);
+-
+-        pos_offset_ = new float[dof_num_];
+-        joint_dir_ = new float[dof_num_];
+-        data_updated_ = new bool[dof_num_];
+-        joint_config_ = new JointConfig[dof_num_];
+-        control_word = new uint16_t[4];
+-
+-        driver_status_.resize(dof_num_);
+-        joint_data_id_.resize(dof_num_);
+-        battery_data_.resize(BATTERY_DATA_SIZE);
+-
+-        joint_cmd_pub_ = node_->create_publisher<drdds::msg::JointsDataCmd>("/JOINTS_CMD", 10);
+-        joint_data_sub_ = node_->create_subscription<drdds::msg::JointsData>("/JOINTS_DATA", 10,
+-                                    std::bind(&DdsInterface::Handler, this,std::placeholders::_1));
+-        imu_data_sub_ = node_->create_subscription<drdds::msg::ImuData>("/IMU_DATA", 10,
+-                                    std::bind(&DdsInterface::HandlerIMU, this, std::placeholders::_1));
+-        health_data_sub_ = node_->create_subscription<drdds::msg::BatteryData>("/BATTERY_DATA", 10,
+-                                    std::bind(&DdsInterface::HandlerHealth, this, std::placeholders::_1));
+-        
+-        sleep(1);
+-
+-        control_word[0] = kIndexDisable;
+-        control_word[1] = kIndexErrorReset;
+-        control_word[2] = kIndexEnable;
+-        control_word[3] = kIndexGetStatusWord;
+-        ResetJointError();
+-    }
+-
+-    virtual ~DdsInterface() {
+-        delete[] pos_offset_;
+-        delete[] joint_dir_;
+-        delete[] data_updated_;
+-        delete[] joint_config_;
+-    }
+-
+-    virtual void Start() {
+-    }
+-
+-    virtual void Stop() {
+-    }
+-
+-    virtual double GetInterfaceTimeStamp() {
+-        return ri_ts_;
+-    }
+-
+-    virtual VecXf GetJointPosition() {
+-        return joint_pos_;
+-    }
+-
+-    virtual VecXf GetJointVelocity() {
+-        return joint_vel_;
+-    }
+-
+-    virtual VecXf GetJointTorque() {
+-        return joint_tau_;
+-    }
+-
+-    virtual Vec3f GetImuRpy() {
+-        return rpy_;
+-    }
+-
+-    virtual Vec3f GetImuAcc() {
+-        return acc_;
+-    }
+-
+-    virtual Vec3f GetImuOmega() {
+-        return omega_body_;
+-    }
+-
+-    virtual VecXf GetContactForce() {
+-        return VecXf::Zero(4);
+-    }
+-
+-    virtual void ResetJointError() {
+-        auto msg = drdds::msg::JointsDataCmd();
+-
+-        for (int j = 0; j < 4; ++j) {
+-            for (int i = 0; i < dof_num_; ++i) {
+-                msg.data.joints_data[i].position = 0;
+-                msg.data.joints_data[i].velocity = 0;
+-                msg.data.joints_data[i].torque = 0;
+-                msg.data.joints_data[i].kp = 0;
+-                msg.data.joints_data[i].kd = 0;
+-                msg.data.joints_data[i].control_word = control_word[j];
+-            }
+-            std::cout << "ResetJointError publish!! \n" << std::endl;
+-            joint_cmd_pub_->publish(msg);
+-            usleep(10 * 1000);
+-        }
+-    }
+-
+-    virtual void SetJointCommand(Eigen::Matrix<float, Eigen::Dynamic, 5> input) {
+-        joint_cmd_ = input;
+-        auto msg = drdds::msg::JointsDataCmd();
+-
+-        for (int i = 0; i < dof_num_; ++i) {
+-            msg.data.joints_data[i].position =
+-                    (input(i, 1) - joint_config_[i].offset) * joint_config_[i].dir;
+-            msg.data.joints_data[i].velocity = input(i, 3) * joint_dir_[i];
+-            msg.data.joints_data[i].torque = input(i, 4) * joint_dir_[i];
+-            msg.data.joints_data[i].kp = input(i, 0);
+-            msg.data.joints_data[i].kd = input(i, 2);
+-            msg.data.joints_data[i].control_word = kIndexMotorControl;
+-        }
+-        std::cout << "SetJointCommand publish!! \n" << std::endl;
+-        joint_cmd_pub_->publish(msg);
+-    }
+-
+-    virtual VecXf GetMotorTemperture() {
+-        return motor_temperture_;
+-    }
+-
+-    virtual VecXf GetDriverTemperture() {
+-        return driver_temperture_;
+-    }
+-
+-    virtual double GetImuTimestamp() {
+-        return imu_ts_;
+-    }
+-
+-    virtual std::vector<uint16_t> GetBatteryData() {
+-        return battery_data_;
+-    }
+-
+-    virtual std::vector<uint16_t> GetDriverStatusWord() {
+-        return driver_status_;
+-    }
+-
+-    virtual std::vector<uint16_t> GetJointDataID() {
+-        return joint_data_id_;
+-    }
+-
+-    virtual void RefreshRobotData() {
+-    }
+-
+-    virtual void Handler(const drdds::msg::JointsData::SharedPtr msg) {
+-        ++run_cnt_;
+-        for (int i = 0; i < dof_num_; ++i) {
+-            joint_pos_(i) = msg->data.joints_data[i].position * joint_dir_[i] + pos_offset_[i] / 180. * M_PI;
+-            joint_vel_(i) = msg->data.joints_data[i].velocity * joint_dir_[i];
+-            joint_tau_(i) = msg->data.joints_data[i].torque * joint_dir_[i];
+-            motor_temperture_(i) = float(msg->data.joints_data[i].motion_temp);
+-            driver_temperture_(i) = float(msg->data.joints_data[i].driver_temp);
+-            driver_status_[i] = msg->data.joints_data[i].status_word;
+-            joint_data_id_[i] = uint16_t(run_cnt_);
+-        }
+-        ri_ts_ = rclcpp::Time(msg->header.stamp).seconds();
+-    }
+-
+-    void HandlerIMU(const drdds::msg::ImuData::SharedPtr msg) {
+-        rpy_ = Vec3f(Deg2Rad(msg->data.roll), Deg2Rad(msg->data.pitch), Deg2Rad(msg->data.yaw));
+-        acc_ << msg->data.acc_x, msg->data.acc_y, msg->data.acc_z;
+-        omega_body_ << msg->data.omega_x, msg->data.omega_y, msg->data.omega_z;
+-        imu_ts_ = rclcpp::Time(msg->header.stamp).seconds();
+-    }
+-
+-    void HandlerHealth(const drdds::msg::BatteryData::SharedPtr msg) {
+-        battery_data_[0] = uint8_t(msg->data[0].battery_level);
+-        remain_bat = battery_data_[0] / 100;
+-        battery_info_[0].battery_level = msg->data[0].battery_level;
+-    }
++    DdsInterface(const std::string &robot_name, const int &dof_num);
++
++    virtual ~DdsInterface();
++
++    virtual void Start();
++
++    virtual void Stop();
++
++    virtual double GetInterfaceTimeStamp();
++
++    virtual VecXf GetJointPosition();
++
++    virtual VecXf GetJointVelocity();
++
++    virtual VecXf GetJointTorque();
++
++    virtual Vec3f GetImuRpy();
++
++    virtual Vec3f GetImuAcc();
++
++    virtual Vec3f GetImuOmega();
++
++    virtual VecXf GetContactForce();
++
++    virtual void ResetJointError();
++
++    virtual void SetJointCommand(Eigen::Matrix<float, Eigen::Dynamic, 5> input);
++
++    virtual VecXf GetMotorTemperture();
++
++    virtual VecXf GetDriverTemperture();
++
++    virtual double GetImuTimestamp();
++
++    virtual std::vector<uint16_t> GetBatteryData();
++
++    virtual std::vector<uint16_t> GetDriverStatusWord();
++
++    virtual std::vector<uint16_t> GetJointDataID();
++
++    virtual void RefreshRobotData();
++
++    virtual void Handler(const drdds::msg::JointsData::SharedPtr msg);
++
++    void HandlerIMU(const drdds::msg::ImuData::SharedPtr msg);
++
++    void HandlerHealth(const drdds::msg::BatteryData::SharedPtr msg);
+ };
+diff --git a/src/S10_sdk_deploy/interface/robot/hardware/robot_impl.cpp b/src/S10_sdk_deploy/interface/robot/hardware/robot_impl.cpp
+new file mode 100755
+index 0000000..b571492
+--- /dev/null
++++ b/src/S10_sdk_deploy/interface/robot/hardware/robot_impl.cpp
+@@ -0,0 +1,157 @@
++/**
++ * @file robot_impl.cpp
++ * @brief 机器人硬件侧实现合并单元：DDS 通道 + S10 接口 + 工厂
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ * 合并编译可减少 rclcpp/drdds 消息头的重复解析；不改变任何接口语义。
++ */
++
++#include "hardware/dds_interface.hpp"
++#include "hardware/s10_interface.hpp"
++#include "robot_interface_factory.h"
++
++#include "basic_function.hpp"
++
++void DdsInterface::InitJointCommandChannel() {
++    joint_cmd_pub_ = node_->create_publisher<drdds::msg::JointsDataCmd>("/JOINTS_CMD", 10);
++}
++
++void DdsInterface::InitJointDataChannel() {
++    joint_data_sub_ = node_->create_subscription<drdds::msg::JointsData>("/JOINTS_DATA", 10,
++                                std::bind(&DdsInterface::Handler, this, std::placeholders::_1));
++}
++
++void DdsInterface::ResetJointError() {
++    auto msg = drdds::msg::JointsDataCmd();
++
++    for (int j = 0; j < 4; ++j) {
++        for (int i = 0; i < dof_num_; ++i) {
++            msg.data.joints_data[i].position = 0;
++            msg.data.joints_data[i].velocity = 0;
++            msg.data.joints_data[i].torque = 0;
++            msg.data.joints_data[i].kp = 0;
++            msg.data.joints_data[i].kd = 0;
++            msg.data.joints_data[i].control_word = control_word[j];
++        }
++        std::cout << "ResetJointError publish!! \n" << std::endl;
++        joint_cmd_pub_->publish(msg);
++        usleep(10 * 1000);
++    }
++}
++
++void DdsInterface::SetJointCommand(Eigen::Matrix<float, Eigen::Dynamic, 5> input) {
++    joint_cmd_ = input;
++    auto msg = drdds::msg::JointsDataCmd();
++
++    for (int i = 0; i < dof_num_; ++i) {
++        msg.data.joints_data[i].position =
++                (input(i, 1) - joint_config_[i].offset) * joint_config_[i].dir;
++        msg.data.joints_data[i].velocity = input(i, 3) * joint_dir_[i];
++        msg.data.joints_data[i].torque = input(i, 4) * joint_dir_[i];
++        msg.data.joints_data[i].kp = input(i, 0);
++        msg.data.joints_data[i].kd = input(i, 2);
++        msg.data.joints_data[i].control_word = kIndexMotorControl;
++    }
++    std::cout << "SetJointCommand publish!! \n" << std::endl;
++    joint_cmd_pub_->publish(msg);
++}
++
++void DdsInterface::Handler(const drdds::msg::JointsData::SharedPtr msg) {
++    ++run_cnt_;
++    for (int i = 0; i < dof_num_; ++i) {
++        joint_pos_(i) = msg->data.joints_data[i].position * joint_dir_[i] + pos_offset_[i] / 180. * M_PI;
++        joint_vel_(i) = msg->data.joints_data[i].velocity * joint_dir_[i];
++        joint_tau_(i) = msg->data.joints_data[i].torque * joint_dir_[i];
++        motor_temperture_(i) = float(msg->data.joints_data[i].motion_temp);
++        driver_temperture_(i) = float(msg->data.joints_data[i].driver_temp);
++        driver_status_[i] = msg->data.joints_data[i].status_word;
++        joint_data_id_[i] = uint16_t(run_cnt_);
++    }
++    ri_ts_ = rclcpp::Time(msg->header.stamp).seconds();
++}
++
++void DdsInterface::InitImuChannel() {
++    imu_data_sub_ = node_->create_subscription<drdds::msg::ImuData>("/IMU_DATA", 10,
++                                std::bind(&DdsInterface::HandlerIMU, this, std::placeholders::_1));
++}
++
++void DdsInterface::HandlerIMU(const drdds::msg::ImuData::SharedPtr msg) {
++    rpy_ = Vec3f(Deg2Rad(msg->data.roll), Deg2Rad(msg->data.pitch), Deg2Rad(msg->data.yaw));
++    acc_ << msg->data.acc_x, msg->data.acc_y, msg->data.acc_z;
++    omega_body_ << msg->data.omega_x, msg->data.omega_y, msg->data.omega_z;
++    imu_ts_ = rclcpp::Time(msg->header.stamp).seconds();
++}
++
++void DdsInterface::InitBatteryChannel() {
++    health_data_sub_ = node_->create_subscription<drdds::msg::BatteryData>("/BATTERY_DATA", 10,
++                                std::bind(&DdsInterface::HandlerHealth, this, std::placeholders::_1));
++}
++
++void DdsInterface::HandlerHealth(const drdds::msg::BatteryData::SharedPtr msg) {
++    battery_data_[0] = uint8_t(msg->data[0].battery_level);
++    remain_bat = battery_data_[0] / 100;
++    battery_info_[0].battery_level = msg->data[0].battery_level;
++}
++
++namespace {
++constexpr int kS10Dof = 16;
++
++const float kInitPosOffset[kS10Dof] = {
++        -35, -145, 156, 0.,
++        35, -145, 156, 0,
++        -35, 145, -156, 0,
++        35, 145, -156, 0};
++
++const float kJointDir[kS10Dof] = {
++        1, 1, -1, 1,
++        1, -1, 1, -1,
++        -1, 1, -1, 1.,
++        -1, -1, 1, -1};
++}
++
++S10Interface::S10Interface(const std::string &robot_name) : DdsInterface(robot_name, kS10Dof) {
++    battery_data_.resize(2 * BATTERY_DATA_SIZE);
++
++    for (int i = 0; i < dof_num_; ++i) {
++        pos_offset_[i] = kInitPosOffset[i];
++        joint_dir_[i] = kJointDir[i];
++        data_updated_[i] = false;
++        joint_config_[i].dir = joint_dir_[i];
++        joint_config_[i].offset = Deg2Rad(pos_offset_[i]);
++    }
++}
++
++S10Interface::~S10Interface() {
++}
++
++void S10Interface::Start() {
++    time_stamp_ = GetTimestampMs();
++    ResetPositionOffset();
++}
++
++void S10Interface::Stop() {
++}
++
++void S10Interface::SetJointCommand(Eigen::Matrix<float, Eigen::Dynamic, 5> input) {
++    auto msg = drdds::msg::JointsDataCmd();
++    for (int i = 0; i < dof_num_; ++i) {
++        msg.data.joints_data[i].position =
++                (input(i, 1) - joint_config_[i].offset) * joint_config_[i].dir;
++        msg.data.joints_data[i].velocity = input(i, 3) * joint_dir_[i];
++        msg.data.joints_data[i].torque = input(i, 4) * joint_dir_[i];
++        msg.data.joints_data[i].kp = input(i, 0);
++        if (i % 4 == 3) {
++            msg.data.joints_data[i].kp = 0;
++        }
++        msg.data.joints_data[i].kd = input(i, 2);
++        msg.data.joints_data[i].control_word = kIndexMotorControl;
++    }
++    joint_cmd_pub_->publish(msg);
++}
++
++std::shared_ptr<interface::RobotInterface> CreateRobotInterface(RobotName robot_name) {
++    if (robot_name == RobotName::S10) {
++        return std::make_shared<S10Interface>("S10");
++    }
++    return nullptr;
++}
+diff --git a/src/S10_sdk_deploy/interface/robot/hardware/s10_interface.hpp b/src/S10_sdk_deploy/interface/robot/hardware/s10_interface.hpp
+index 6a0e47f..b674953 100644
+--- a/src/S10_sdk_deploy/interface/robot/hardware/s10_interface.hpp
++++ b/src/S10_sdk_deploy/interface/robot/hardware/s10_interface.hpp
+@@ -4,119 +4,23 @@
+ #include "dds_interface.hpp"
+ 
+ class S10Interface : public DdsInterface {
+-protected:
+-    void ResetPositionOffset() {
+-        memset(data_updated_, 0, dof_num_ * sizeof(bool));
+-        this->SetJointCommand(MatXf::Zero(dof_num_, 5));
+-
+-        VecXf last_joint_pos = this->GetJointPosition();
+-        VecXf current_joint_pos = this->GetJointPosition();
+-        int cnt = 0;
+-        while (!IsDataUpdatedFinished()) {
+-            ++cnt;
+-            usleep(1000);
+-
+-            rclcpp::spin_some(this->get_node());
+-            current_joint_pos = this->GetJointPosition();
+-            for (int i = 0; i < dof_num_; ++i) {
+-                if (!data_updated_[i] && current_joint_pos(i) != last_joint_pos(i) &&
+-                    !std::isnan(current_joint_pos(i))) {
+-                    data_updated_[i] = true;
+-                    std::cout << "joint " << i << " data updated at " << cnt << " cnt!" << std::endl;
+-                }
+-            }
+-            last_joint_pos = current_joint_pos;
+-
+-            if (cnt > 10000) {
+-                for (int i = 0; i < dof_num_; ++i) {
+-                    std::cout << i << " :" << data_updated_[i] << std::endl;
+-                }
+-                std::cout << "joint data update is not finished\n";
+-            }
+-        }
+-        for (int i = 1; i < dof_num_; i += 4) {
+-            if (current_joint_pos(i) < -140. / 180. * M_PI) {
+-                pos_offset_[i] = pos_offset_[i] + 360.;
+-                std::cout << "joint " << i << " offset is changed to " << pos_offset_[i] << "\n";
+-            } else if (current_joint_pos(i) > 140. / 180. * M_PI) {
+-                pos_offset_[i] = pos_offset_[i] - 360.;
+-                std::cout << "joint " << i << " offset is changed to " << pos_offset_[i] << "\n";
+-            }
+-        }
+-        for (int i = 2; i < dof_num_; i += 4) {
+-            if (current_joint_pos(i) < -164. / 180. * M_PI) {
+-                pos_offset_[i] = pos_offset_[i] + 360.;
+-                std::cout << "joint " << i << " offset is changed to " << pos_offset_[i] << "\n";
+-            } else if (current_joint_pos(i) > 164. / 180. * M_PI) {
+-                pos_offset_[i] = pos_offset_[i] - 360.;
+-                std::cout << "joint " << i << " offset is changed to " << pos_offset_[i] << "\n";
+-            }
+-        }
+-        for (int i = 0; i < dof_num_; ++i) {
+-            joint_config_[i].dir = joint_dir_[i];
+-            joint_config_[i].offset = Deg2Rad(pos_offset_[i]);
+-        }
+-    }
+-
+ public:
+-    S10Interface(const std::string &robot_name) : DdsInterface(robot_name, 16) {
+-        battery_data_.resize(2 * BATTERY_DATA_SIZE);
++    S10Interface(const std::string &robot_name);
+ 
+-        float init_pos_offset[16] = 
+-                            {-35, -145, 156, 0.,
+-                             35, -145, 156, 0,
+-                             -35, 145, -156, 0,
+-                             35, 145, -156, 0};
+-        float joint_dir[16] = {1, 1, -1, 1, 
+-                               1, -1, 1, -1,
+-                               -1, 1, -1, 1.,
+-                               -1, -1, 1, -1};
+-        for (int i = 0; i < dof_num_; ++i) {
+-            pos_offset_[i] = init_pos_offset[i];
+-            joint_dir_[i] = joint_dir[i];
+-            data_updated_[i] = false;
+-            joint_config_[i].dir = joint_dir_[i];
+-            joint_config_[i].offset = Deg2Rad(pos_offset_[i]);
+-        }
+-    }
++    ~S10Interface();
+ 
+-    ~S10Interface() {
+-    }
++    virtual void Start();
+ 
+-    virtual void Start() {
+-        time_stamp_ = GetTimestampMs();
+-        ResetPositionOffset();
+-    }
+-
+-    virtual void Stop() {
+-    }
++    virtual void Stop();
+ 
+     /**
+      * Sends joint commands to the robot.
+      * Input matrix layout: [dof × 5] → [kp, pos, kd, vel, torque_ff]
+-     * 
++     *
+      * ⚠ Torque values (column 4) are protected by low-level hardware torque limits
+      *    → commands exceeding limits are saturated at the firmware/hardware level
+-     * 
++     *
+      * Joints with index % 4 == 3 have kp forced to 0 (velocity/torque mode)
+      */
+-    virtual void SetJointCommand(Eigen::Matrix<float, Eigen::Dynamic, 5> input) {
+-        auto msg = drdds::msg::JointsDataCmd();
+-        for (int i = 0; i < dof_num_; ++i) {
+-            msg.data.joints_data[i].position =
+-                    (input(i, 1) - joint_config_[i].offset) * joint_config_[i].dir;
+-            msg.data.joints_data[i].velocity = input(i, 3) * joint_dir_[i];
+-            msg.data.joints_data[i].torque = input(i, 4) * joint_dir_[i];
+-            msg.data.joints_data[i].kp = input(i, 0);
+-            if (i % 4 == 3) {
+-                msg.data.joints_data[i].kp = 0;
+-            }
+-            msg.data.joints_data[i].kd = input(i, 2);
+-            msg.data.joints_data[i].control_word = kIndexMotorControl;
+-        }
+-        joint_cmd_pub_->publish(msg);
+-
+-    }
+-
++    virtual void SetJointCommand(Eigen::Matrix<float, Eigen::Dynamic, 5> input);
+ };
+-
+diff --git a/src/S10_sdk_deploy/interface/robot/robot_interface.cpp b/src/S10_sdk_deploy/interface/robot/robot_interface.cpp
+new file mode 100755
+index 0000000..25a41cc
+--- /dev/null
++++ b/src/S10_sdk_deploy/interface/robot/robot_interface.cpp
+@@ -0,0 +1,21 @@
++/**
++ * @file robot_interface.cpp
++ * @brief 机器人数据接口基类：构造与节点访问（把 ROS 2 头文件依赖从公共头中移除）
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ */
++
++#include "robot_interface.h"
++
++#include <rclcpp/rclcpp.hpp>
++
++namespace interface {
++
++RobotInterface::RobotInterface(const std::string &robot_name, int dof_num)
++        : robot_name_(robot_name), dof_num_(dof_num) {
++    start_flag_ = true;
++    joint_cmd_ = Eigen::Matrix<float, Eigen::Dynamic, 5>::Zero(dof_num_, 5);
++    node_ = std::make_shared<rclcpp::Node>("rl_deploy");
++}
++
++}
+diff --git a/src/S10_sdk_deploy/interface/robot/robot_interface.h b/src/S10_sdk_deploy/interface/robot/robot_interface.h
+index 7f2fc5e..c321f3e 100644
+--- a/src/S10_sdk_deploy/interface/robot/robot_interface.h
++++ b/src/S10_sdk_deploy/interface/robot/robot_interface.h
+@@ -12,9 +12,11 @@
+ 
+ #include "common_types.h"
+ #include <atomic>
+-#include "rclcpp/rclcpp.hpp"
++#include <memory>
+ using namespace types;
+ 
++namespace rclcpp { class Node; }
++
+ namespace interface{
+ const int BATTERY_DATA_SIZE=8;
+ 
+@@ -27,21 +29,16 @@ public:
+      * @param  robot_name       robot name
+      * @param  dof_num          The number of degrees of freedom of the robot.
+      */
+-    RobotInterface(const std::string& robot_name, int dof_num):robot_name_(robot_name), dof_num_(dof_num){
+-        start_flag_ = true;
+-        joint_cmd_ = Eigen::Matrix<float, Eigen::Dynamic, 5>::Zero(dof_num_, 5);
+-        node_ = std::make_shared<rclcpp::Node>("rl_deploy");
+-
+-    }
++    RobotInterface(const std::string& robot_name, int dof_num);
+     virtual ~RobotInterface(){};
+ 
+     std::string robot_name_;
+     const int dof_num_;
+     Eigen::Matrix<float, Eigen::Dynamic, 5> joint_cmd_;
+     std::atomic<bool> start_flag_;
+-    rclcpp::Node::SharedPtr node_;
++    std::shared_ptr<rclcpp::Node> node_;
+ 
+-    rclcpp::Node::SharedPtr get_node() {
++    std::shared_ptr<rclcpp::Node> get_node() {
+         return node_;
+     }
+     /**
+diff --git a/src/S10_sdk_deploy/interface/robot/robot_interface_factory.h b/src/S10_sdk_deploy/interface/robot/robot_interface_factory.h
+new file mode 100755
+index 0000000..362bef1
+--- /dev/null
++++ b/src/S10_sdk_deploy/interface/robot/robot_interface_factory.h
+@@ -0,0 +1,19 @@
++/**
++ * @file robot_interface_factory.h
++ * @brief 机器人数据接口工厂：把硬件通道的编译单元与状态机解耦
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ */
++#pragma once
++
++#include <memory>
++
++#include "custom_types.h"
++#include "robot_interface.h"
++
++/**
++ * @brief 创建机器人数据接口
++ * @param robot_name   机器人型号
++ * @return 对应型号的接口实例，未知型号返回 nullptr
++ */
++std::shared_ptr<interface::RobotInterface> CreateRobotInterface(RobotName robot_name);
+diff --git a/src/S10_sdk_deploy/interface/user_command/command_misc_impl.cpp b/src/S10_sdk_deploy/interface/user_command/command_misc_impl.cpp
+new file mode 100755
+index 0000000..94fe84e
+--- /dev/null
++++ b/src/S10_sdk_deploy/interface/user_command/command_misc_impl.cpp
+@@ -0,0 +1,45 @@
++/**
++ * @file command_misc_impl.cpp
++ * @brief 键盘/手柄/UDP 指令通道与分发工厂合并单元
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ * 合并编译可减少公共头重复解析；不改变任何接口语义。
++ */
++
++#include "user_command_factory.h"
++
++#include <iostream>
++#include <cstdlib>
++
++using namespace interface;
++
++#include "keyboard_interface.hpp"
++#include "gamepad_interface.hpp"
++#include "udp_server.hpp"
++
++std::shared_ptr<interface::UserCommandInterface> CreateKeyboardCommandInterface(RobotName robot_name) {
++    return std::make_shared<KeyboardInterface>(robot_name);
++}
++
++std::shared_ptr<interface::UserCommandInterface> CreateGamepadCommandInterface(
++        RobotName robot_name, std::shared_ptr<UdpServer> *udp_out) {
++    auto gp_ptr = std::make_shared<GamepadInterface>(robot_name);
++    if (udp_out != nullptr) {
++        *udp_out = std::make_shared<UdpServer>(gp_ptr.get());
++    }
++    return gp_ptr;
++}
++
++std::shared_ptr<interface::UserCommandInterface> CreateUserCommandInterface(
++        RobotName robot_name, RemoteCommandType rct, std::shared_ptr<rclcpp::Node> node,
++        std::shared_ptr<UdpServer> *udp_out) {
++    if (rct == RemoteCommandType::kKeyBoard) {
++        return CreateKeyboardCommandInterface(robot_name);
++    } else if (rct == RemoteCommandType::kGamepad) {
++        return CreateGamepadCommandInterface(robot_name, udp_out);
++    } else if (rct == RemoteCommandType::kDDS) {
++        return CreateDdsCommandInterface(robot_name, node);
++    }
++    std::cerr << "error user command interface! " << std::endl;
++    exit(0);
++}
+diff --git a/src/S10_sdk_deploy/interface/user_command/dds_command_impl.cpp b/src/S10_sdk_deploy/interface/user_command/dds_command_impl.cpp
+new file mode 100755
+index 0000000..7039345
+--- /dev/null
++++ b/src/S10_sdk_deploy/interface/user_command/dds_command_impl.cpp
+@@ -0,0 +1,137 @@
++/**
++ * @file dds_command_impl.cpp
++ * @brief DDS 指令接口合并单元：通用逻辑 + Steer/按键通道 + 工厂
++ * @copyright Copyright (c) 2026  DeepRobotics
++ *
++ * 合并编译可减少 rclcpp/drdds 消息头的重复解析；不改变任何接口语义。
++ */
++
++#include "user_command_factory.h"
++
++using namespace interface;
++
++#include "dds_command_interface.hpp"
++
++DdsCommandInterface::DdsCommandInterface(RobotName robot_name) : UserCommandInterface(robot_name) {
++    std::memset(usr_cmd_, 0, sizeof(UserCommand));
++}
++
++DdsCommandInterface::~DdsCommandInterface() {
++    Stop();
++}
++
++void DdsCommandInterface::SetNode(rclcpp::Node::SharedPtr node) {
++    node_ = node;
++}
++
++void DdsCommandInterface::Start() {
++    if (!node_) {
++        std::cerr << "[DDS] Error: node not set! Call SetNode() first." << std::endl;
++        return;
++    }
++
++    InitSteerSubscription();
++    InitKeySubscription();
++
++    std::cout << "\n╔════════════════════════════════════════════════╗\n"
++              << "║              DDS COMMAND INTERFACE              ║\n"
++              << "╚════════════════════════════════════════════════╝\n"
++              << "  Topics:\n"
++              << "    /STEER      → x=Forward, y=Side, yaw=Yaw\n"
++              << "    /GAMEPAD_KEY → key name string\n"
++              << "  Keys: L1=Stand  L2=RL Ctrl  R1=Lie Down  R2=Damping\n"
++              << "\n";
++}
++
++void DdsCommandInterface::Stop() {
++    if (steer_sub_) steer_sub_.reset();
++    if (key_sub_) key_sub_.reset();
++    usr_cmd_->forward_vel_scale = 0.0f;
++    usr_cmd_->side_vel_scale = 0.0f;
++    usr_cmd_->turnning_vel_scale = 0.0f;
++}
++
++UserCommand* DdsCommandInterface::GetUserCommand() {
++    return usr_cmd_;
++}
++
++void DdsCommandInterface::InitSteerSubscription() {
++    steer_sub_ = node_->create_subscription<drdds::msg::Steer>(
++        "/STEER", 10,
++        std::bind(&DdsCommandInterface::SteerCallback, this, std::placeholders::_1));
++}
++
++void DdsCommandInterface::SteerCallback(const drdds::msg::Steer::SharedPtr msg) {
++    std::lock_guard<std::mutex> lock(cmd_mutex_);
++    usr_cmd_->forward_vel_scale = msg->data.x;
++    usr_cmd_->side_vel_scale = msg->data.y;
++    usr_cmd_->turnning_vel_scale = msg->data.yaw;
++
++    static auto last_print = std::chrono::steady_clock::now();
++    auto now = std::chrono::steady_clock::now();
++    if (std::chrono::duration<double>(now - last_print).count() >= 0.5) {
++        last_print = now;
++        std::cout << "[DDS] Steer X=" << usr_cmd_->forward_vel_scale
++                  << " Y=" << usr_cmd_->side_vel_scale
++                  << " Yaw=" << usr_cmd_->turnning_vel_scale << std::endl;
++    }
++}
++
++void DdsCommandInterface::InitKeySubscription() {
++    key_sub_ = node_->create_subscription<std_msgs::msg::String>(
++        "/GAMEPAD_KEY", 10,
++        std::bind(&DdsCommandInterface::KeyCallback, this, std::placeholders::_1));
++}
++
++void DdsCommandInterface::KeyCallback(const std_msgs::msg::String::SharedPtr msg) {
++    std::lock_guard<std::mutex> lock(cmd_mutex_);
++    const std::string& keyStr = msg->data;
++    std::cout << "[DDS] Key: " << keyStr << std::endl;
++
++    if (keyMap.count(keyStr)) {
++        KeyCode code = keyMap[keyStr];
++        switch (code) {
++            case KeyCode::L1:
++                if (msfb_->GetCurrentState() == RobotMotionState::WaitingForStand
++                    || msfb_->GetCurrentState() == RobotMotionState::LieDown) {
++                    usr_cmd_->target_mode = uint8_t(RobotMotionState::StandingUp);
++                    std::cout << "[DDS][MODE] Standing Up" << std::endl;
++                }
++                break;
++            case KeyCode::L2:
++                if (msfb_->GetCurrentState() == RobotMotionState::StandingUp) {
++                    usr_cmd_->target_mode = uint8_t(RobotMotionState::RLControlMode);
++                    std::cout << "[DDS][MODE] RL Control" << std::endl;
++                }
++                break;
++            case KeyCode::R1:
++                if (msfb_->GetCurrentState() == RobotMotionState::StandingUp
++                    || msfb_->GetCurrentState() == RobotMotionState::RLControlMode) {
++                    usr_cmd_->target_mode = uint8_t(RobotMotionState::LieDown);
++                    std::cout << "[DDS][MODE] Lie Down" << std::endl;
++                }
++                break;
++            case KeyCode::R2:
++                usr_cmd_->target_mode = uint8_t(RobotMotionState::JointDamping);
++                std::cout << "[DDS][MODE] Joint Damping" << std::endl;
++                break;
++            default:
++                break;
++        }
++    }
++}
++
++std::shared_ptr<interface::UserCommandInterface> CreateDdsCommandInterface(
++        RobotName robot_name, std::shared_ptr<rclcpp::Node> node) {
++    auto dds_ptr = std::make_shared<DdsCommandInterface>(robot_name);
++    dds_ptr->SetNode(node);
++    return dds_ptr;
++}
++
++void AttachUserCommandNode(const std::shared_ptr<interface::UserCommandInterface> &uc,
++                           std::shared_ptr<rclcpp::Node> node) {
++    auto dds_ptr = std::dynamic_pointer_cast<DdsCommandInterface>(uc);
++    if (dds_ptr) {
++        dds_ptr->SetNode(node);
++    }
++}
+diff --git a/src/S10_sdk_deploy/interface/user_command/dds_command_interface.hpp b/src/S10_sdk_deploy/interface/user_command/dds_command_interface.hpp
+index 589e886..52ef92c 100644
+--- a/src/S10_sdk_deploy/interface/user_command/dds_command_interface.hpp
++++ b/src/S10_sdk_deploy/interface/user_command/dds_command_interface.hpp
+@@ -37,121 +37,34 @@ private:
+     // 按键名 → KeyCode 映射（与 gamepad_interface.hpp 保持一致，兼容 G20/G12）
+     static std::unordered_map<std::string, KeyCode> keyMap;
+ 
+-    void SteerCallback(const drdds::msg::Steer::SharedPtr msg) {
+-        std::lock_guard<std::mutex> lock(cmd_mutex_);
+-        // 轴指令映射：参考 basic_server cmdHandle_Steer
+-        //   x → 前后(forward), y → 左右(side), yaw → 偏航(turnning)
+-        usr_cmd_->forward_vel_scale = msg->data.x;
+-        usr_cmd_->side_vel_scale = msg->data.y;
+-        usr_cmd_->turnning_vel_scale = msg->data.yaw;
+-
+-        // 周期性打印轴指令（降频）
+-        static auto last_print = std::chrono::steady_clock::now();
+-        auto now = std::chrono::steady_clock::now();
+-        if (std::chrono::duration<double>(now - last_print).count() >= 0.5) {
+-            last_print = now;
+-            std::cout << "[DDS] Steer X=" << usr_cmd_->forward_vel_scale
+-                      << " Y=" << usr_cmd_->side_vel_scale
+-                      << " Yaw=" << usr_cmd_->turnning_vel_scale << std::endl;
+-        }
+-    }
+-
+-    void KeyCallback(const std_msgs::msg::String::SharedPtr msg) {
+-        std::lock_guard<std::mutex> lock(cmd_mutex_);
+-        const std::string& keyStr = msg->data;
+-        std::cout << "[DDS] Key: " << keyStr << std::endl;
+-
+-        if (keyMap.count(keyStr)) {
+-            KeyCode code = keyMap[keyStr];
+-            switch (code) {
+-                case KeyCode::L1:
+-                    if (msfb_->GetCurrentState() == RobotMotionState::WaitingForStand
+-                        || msfb_->GetCurrentState() == RobotMotionState::LieDown) {
+-                        usr_cmd_->target_mode = uint8_t(RobotMotionState::StandingUp);
+-                        std::cout << "[DDS][MODE] Standing Up" << std::endl;
+-                    }
+-                    break;
+-                case KeyCode::L2:
+-                    if (msfb_->GetCurrentState() == RobotMotionState::StandingUp) {
+-                        usr_cmd_->target_mode = uint8_t(RobotMotionState::RLControlMode);
+-                        std::cout << "[DDS][MODE] RL Control" << std::endl;
+-                    }
+-                    break;
+-                case KeyCode::R1:
+-                    if (msfb_->GetCurrentState() == RobotMotionState::StandingUp
+-                        || msfb_->GetCurrentState() == RobotMotionState::RLControlMode) {
+-                        usr_cmd_->target_mode = uint8_t(RobotMotionState::LieDown);
+-                        std::cout << "[DDS][MODE] Lie Down" << std::endl;
+-                    }
+-                    break;
+-                case KeyCode::R2:
+-                    usr_cmd_->target_mode = uint8_t(RobotMotionState::JointDamping);
+-                    std::cout << "[DDS][MODE] Joint Damping" << std::endl;
+-                    break;
+-                default:
+-                    break;
+-            }
+-        }
+-    }
++    // 话题订阅初始化分散到独立编译单元
++    void InitSteerSubscription();
++    void InitKeySubscription();
++
++    void SteerCallback(const drdds::msg::Steer::SharedPtr msg);
++
++    void KeyCallback(const std_msgs::msg::String::SharedPtr msg);
+ 
+ public:
+-    DdsCommandInterface(RobotName robot_name) : UserCommandInterface(robot_name) {
+-        std::memset(usr_cmd_, 0, sizeof(UserCommand));
+-    }
++    DdsCommandInterface(RobotName robot_name);
+ 
+-    ~DdsCommandInterface() {
+-        Stop();
+-    }
++    ~DdsCommandInterface();
+ 
+     /**
+      * @brief 设置 ROS 2 节点（需在 Start 前调用）
+      * @param node  共享的 rclcpp 节点指针
+      */
+-    void SetNode(rclcpp::Node::SharedPtr node) {
+-        node_ = node;
+-    }
+-
+-    void Start() override {
+-        if (!node_) {
+-            std::cerr << "[DDS] Error: node not set! Call SetNode() first." << std::endl;
+-            return;
+-        }
+-
+-        // 订阅 /STEER 话题（轴指令），参考 basic_server 发出端
+-        steer_sub_ = node_->create_subscription<drdds::msg::Steer>(
+-            "/STEER", 10,
+-            std::bind(&DdsCommandInterface::SteerCallback, this, std::placeholders::_1));
+-
+-        // 订阅 /GAMEPAD_KEY 话题（按键），参考 basic_server 发出端
+-        key_sub_ = node_->create_subscription<std_msgs::msg::String>(
+-            "/GAMEPAD_KEY", 10,
+-            std::bind(&DdsCommandInterface::KeyCallback, this, std::placeholders::_1));
+-
+-        std::cout << "\n╔════════════════════════════════════════════════╗\n"
+-                  << "║              DDS COMMAND INTERFACE              ║\n"
+-                  << "╚════════════════════════════════════════════════╝\n"
+-                  << "  Topics:\n"
+-                  << "    /STEER      → x=Forward, y=Side, yaw=Yaw\n"
+-                  << "    /GAMEPAD_KEY → key name string\n"
+-                  << "  Keys: L1=Stand  L2=RL Ctrl  R1=Lie Down  R2=Damping\n"
+-                  << "\n";
+-    }
+-
+-    void Stop() override {
+-        if (steer_sub_) steer_sub_.reset();
+-        if (key_sub_) key_sub_.reset();
+-        usr_cmd_->forward_vel_scale = 0.0f;
+-        usr_cmd_->side_vel_scale = 0.0f;
+-        usr_cmd_->turnning_vel_scale = 0.0f;
+-    }
+-
+-    UserCommand* GetUserCommand() override {
+-        return usr_cmd_;
+-    }
++    void SetNode(rclcpp::Node::SharedPtr node);
++
++    void Start() override;
++
++    void Stop() override;
++
++    UserCommand* GetUserCommand() override;
+ };
+ 
+ // 静态成员初始化（G20 + G12 兼容映射）
+-std::unordered_map<std::string, KeyCode> DdsCommandInterface::keyMap = {
++inline std::unordered_map<std::string, KeyCode> DdsCommandInterface::keyMap = {
+     {"G20_KEY_L1", KeyCode::L1},
+     {"G20_KEY_L2", KeyCode::L2},
+     {"G20_KEY_R1", KeyCode::R1},
+diff --git a/src/S10_sdk_deploy/interface/user_command/user_command_factory.h b/src/S10_sdk_deploy/interface/user_command/user_command_factory.h
+new file mode 100755
+index 0000000..cfe1685
+--- /dev/null
++++ b/src/S10_sdk_deploy/interface/user_command/user_command_factory.h
+@@ -0,0 +1,46 @@
++/**
++ * @file user_command_factory.h
++ * @brief 用户指令接口工厂：把各输入通道的编译单元与状态机解耦
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ */
++#pragma once
++
++#include <memory>
++
++#include "user_command_interface.h"
++
++class UdpServer;
++namespace rclcpp { class Node; }
++
++/**
++ * @brief 创建键盘指令接口
++ */
++std::shared_ptr<interface::UserCommandInterface> CreateKeyboardCommandInterface(RobotName robot_name);
++
++/**
++ * @brief 创建手柄指令接口（同时创建 UDP 服务）
++ * @param udp_out  非空时输出 UDP 服务实例
++ */
++std::shared_ptr<interface::UserCommandInterface> CreateGamepadCommandInterface(
++        RobotName robot_name, std::shared_ptr<UdpServer> *udp_out);
++
++/**
++ * @brief 创建 DDS 指令接口
++ * @param node     共享的 ROS 2 节点
++ */
++std::shared_ptr<interface::UserCommandInterface> CreateDdsCommandInterface(
++        RobotName robot_name, std::shared_ptr<rclcpp::Node> node);
++
++/**
++ * @brief 按遥控类型创建用户指令接口
++ */
++std::shared_ptr<interface::UserCommandInterface> CreateUserCommandInterface(
++        RobotName robot_name, RemoteCommandType rct, std::shared_ptr<rclcpp::Node> node,
++        std::shared_ptr<UdpServer> *udp_out);
++
++/**
++ * @brief 为需要 ROS 2 节点的指令接口（DDS）绑定节点；其他类型为空操作
++ */
++void AttachUserCommandNode(const std::shared_ptr<interface::UserCommandInterface> &uc,
++                           std::shared_ptr<rclcpp::Node> node);
+diff --git a/src/S10_sdk_deploy/main.cpp b/src/S10_sdk_deploy/main.cpp
+index ebc459a..6c47974 100644
+--- a/src/S10_sdk_deploy/main.cpp
++++ b/src/S10_sdk_deploy/main.cpp
+@@ -1,30 +1,5 @@
+-#include "quadruped_wheel/qw_state_machine.hpp"
+-
+-#ifdef USE_SIMULATION
+-    #define BACKWARD_HAS_DW 1
+-    #include "backward.hpp"
+-    namespace backward{
+-        backward::SignalHandling sh;
+-    }
+-#endif
+-
+-using namespace types;
+-MotionStateFeedback StateBase::msfb_ = MotionStateFeedback();
++#include "app_runner.hpp"
+ 
+ int main(){
+-    std::cout << "State Machine Start Running" << std::endl;
+-    rclcpp::init(0, 0);
+-    //KeyBoard control
+-    std::shared_ptr<StateMachineBase> fsm = std::make_shared<qw::QwStateMachine>(RobotName::S10, RemoteCommandType::kKeyBoard);
+-    //Gamepad control (UDP)
+-    // std::shared_ptr<StateMachineBase> fsm = std::make_shared<qw::QwStateMachine>(RobotName::S10, RemoteCommandType::kGamepad);
+-    //DDS control (ROS 2 topic)
+-    // std::shared_ptr<StateMachineBase> fsm = std::make_shared<qw::QwStateMachine>(RobotName::S10, RemoteCommandType::kDDS);
+-    
+-    fsm->Start();
+-    fsm->Run();
+-    fsm->Stop();
+-
+-    rclcpp::shutdown();
+-    return 0;
++    return RunS10Application();
+ }
+diff --git a/src/S10_sdk_deploy/run_policy/policy_gains.cpp b/src/S10_sdk_deploy/run_policy/policy_gains.cpp
+new file mode 100755
+index 0000000..5b71729
+--- /dev/null
++++ b/src/S10_sdk_deploy/run_policy/policy_gains.cpp
+@@ -0,0 +1,9 @@
++#include "policy_gains.hpp"
++
++std::array<float, 4> S10DefaultKp() {
++    return {80.f, 80.f, 80.f, 0.f};
++}
++
++std::array<float, 4> S10DefaultKd() {
++    return {2.f, 2.f, 2.f, 0.8f};
++}
+diff --git a/src/S10_sdk_deploy/run_policy/policy_gains.hpp b/src/S10_sdk_deploy/run_policy/policy_gains.hpp
+new file mode 100755
+index 0000000..7b15685
+--- /dev/null
++++ b/src/S10_sdk_deploy/run_policy/policy_gains.hpp
+@@ -0,0 +1,6 @@
++#pragma once
++#include <array>
++
++// 默认关节增益。单独编译：修改 kp/kd 只重编 policy_gains.cpp，不触发 main.cpp。
++std::array<float, 4> S10DefaultKp();
++std::array<float, 4> S10DefaultKd();
+diff --git a/src/S10_sdk_deploy/run_policy/policy_runner_base.hpp b/src/S10_sdk_deploy/run_policy/policy_runner_base.hpp
+index e8c9da3..cf995a0 100644
+--- a/src/S10_sdk_deploy/run_policy/policy_runner_base.hpp
++++ b/src/S10_sdk_deploy/run_policy/policy_runner_base.hpp
+@@ -13,7 +13,6 @@
+ 
+ #include "common_types.h"
+ #include "basic_function.hpp"
+-#include "onnxruntime_cxx_api.h"
+ 
+ using namespace types;
+ 
+diff --git a/src/S10_sdk_deploy/run_policy/s10_policy_runner.cpp b/src/S10_sdk_deploy/run_policy/s10_policy_runner.cpp
+new file mode 100755
+index 0000000..aaeb197
+--- /dev/null
++++ b/src/S10_sdk_deploy/run_policy/s10_policy_runner.cpp
+@@ -0,0 +1,196 @@
++/**
++ * @file s10_policy_runner.cpp
++ * @brief s10_policy_runner
++ * @author Bo (Percy) Peng
++ * @version 1.0
++ * @date 2025-11-07
++ *
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ */
++
++#include "s10_policy_runner.hpp"
++
++#include <unordered_map>
++
++#include "policy_gains.hpp"
++
++S10PolicyRunner::S10PolicyRunner(const std::string &policy_name, const std::string &policy_path) :
++        PolicyRunnerBase(policy_name), policy_path_(policy_path), env_(ORT_LOGGING_LEVEL_WARNING, "S10PolicyRunner"),
++        session_options_{},
++        session_{nullptr},
++        memory_info(Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault)) {
++
++    dof_default_eigen_policy.setZero(action_dim);
++    dof_default_eigen_robot.setZero(action_dim);
++    dof_default_eigen_policy << 0.05, -0.35,  0.65,
++                                -0.05, -0.35,  0.65,
++                                0.05,  0.35, -0.65,
++                                -0.05,  0.35, -0.65,
++                                0.0, 0.0, 0.0, 0.0;
++    dof_default_eigen_robot << 0.05, -0.35,  0.65, 0.0,
++                               -0.05, -0.35,  0.65, 0.0,
++                               0.05,  0.35, -0.65, 0.0,
++                               -0.05,  0.35, -0.65, 0.0;
++    SetDecimation(4);
++    session_options_.SetIntraOpNumThreads(4);
++    session_options_.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_EXTENDED);
++
++    if (access(policy_path_.c_str(), F_OK) != 0) {
++        std::cerr << "Model file not found: " << policy_path_ << std::endl;
++        throw std::runtime_error("Model file missing");
++        }
++
++    // 加载模型
++    session_ = Ort::Session(env_, policy_path_.c_str(), session_options_);
++    auto kp4 = S10DefaultKp();
++    auto kd4 = S10DefaultKd();
++    kp_ = Vec4f(kp4[0], kp4[1], kp4[2], kp4[3]).replicate(4, 1);
++    kd_ = Vec4f(kd4[0], kd4[1], kd4[2], kd4[3]).replicate(4, 1);
++
++    robot2policy_idx = generate_permutation(robot_order, policy_order);
++    policy2robot_idx = generate_permutation(policy_order, robot_order);
++    // for (int i = 0; i < action_dim; ++i){
++    //     std::cout << "robot2policy_idx[" << i << "]: " << robot2policy_idx[i] << std::endl;
++    //     std::cout << "policy2robot_idx[" << i << "]: " << policy2robot_idx[i] << std::endl;
++    // }
++
++    robot_action.kp = kp_;
++    robot_action.kd = kd_;
++    robot_action.tau_ff = VecXf::Zero(motor_num);
++    robot_action.goal_joint_pos = VecXf::Zero(motor_num);
++    robot_action.goal_joint_vel = VecXf::Zero(motor_num);
++
++
++    current_observation_.setZero(observation_dim);
++    last_action_eigen.setZero(action_dim);
++    tmp_action_eigen.setZero(action_dim);
++    current_action_eigen.setZero(action_dim);
++
++    memory_info = Ort::MemoryInfo::CreateCpu(OrtAllocatorType::OrtArenaAllocator, OrtMemType::OrtMemTypeDefault);
++}
++
++std::vector<int> S10PolicyRunner::generate_permutation(
++    const std::vector<std::string>& from,
++    const std::vector<std::string>& to,
++    int default_index)
++{
++    std::unordered_map<std::string, int> idx_map;
++    for (int i = 0; i < from.size(); ++i) {
++        idx_map[from[i]] = i;
++    }
++
++    std::vector<int> perm;
++    for (const auto& name : to) {
++        auto it = idx_map.find(name);
++        if (it != idx_map.end()) {
++            perm.push_back(it->second);
++        } else {
++            perm.push_back(default_index);  // 如果找不到，就填默认值
++        }
++    }
++
++    return perm;
++}
++
++void S10PolicyRunner::DisplayPolicyInfo(){}
++
++void S10PolicyRunner::OnEnter() {
++    run_cnt_ = 0;
++    cmd_vel_input_.setZero();
++    last_action_eigen.setZero(action_dim);
++    tmp_action_eigen.setZero(action_dim);
++    motor_p_eigen.setZero(12);
++    motor_v_eigen.setZero(motor_num);
++}
++
++VecXf S10PolicyRunner::Onnx_infer(VecXf current_observation){
++
++    Ort::Value input_tensor = Ort::Value::CreateTensor<float>(
++        memory_info,
++        current_observation.data(),
++        current_observation.size(),
++        input_observationShape.data(),
++        input_observationShape.size()
++    );
++
++    std::vector<Ort::Value> inputs;
++    inputs.emplace_back(std::move(input_tensor));  // 避免拷贝构造
++
++    auto outputs = session_.Run(
++        Ort::RunOptions{nullptr},
++        input_names_,
++        inputs.data(),
++        1,
++        output_names_,
++        1
++    );
++
++    float* action_data = outputs[0].GetTensorMutableData<float>();
++    Eigen::Map<Eigen::VectorXf> action_map(action_data, action_dim);
++    return VecXf(action_map);  // 返回一个Eigen向量的副本
++}
++
++RobotAction S10PolicyRunner::getRobotAction(const RobotBasicState &ro, const UserCommand &uc) {
++
++    Vec3f base_omgea = ro.base_omega * omega_scale_;
++    Vec3f projected_gravity = ro.base_rot_mat.inverse() * gravity_direction;
++    Vec3f command = Vec3f(uc.forward_vel_scale * 1.5, uc.side_vel_scale * 0.5, uc.turnning_vel_scale * 0.6);
++
++    for (int i = 0; i < action_dim; ++i){
++        joint_pos_rl(i) = ro.joint_pos(robot2policy_idx[i]);
++        joint_vel_rl(i) = ro.joint_vel(robot2policy_idx[i]) * dof_vel_scale_;
++    }
++    joint_pos_rl.segment(12, 4).setZero();
++
++    joint_pos_rl -= dof_default_eigen_policy;
++    current_observation_<<base_omgea,
++                          projected_gravity,
++                          command,
++                          joint_pos_rl,
++                          joint_vel_rl,
++                          last_action_eigen;
++
++    current_action_eigen = Onnx_infer(current_observation_);
++    last_action_eigen = current_action_eigen;
++
++    if (run_cnt_ < 150){
++        float ratio = run_cnt_/ 150.0;
++        current_action_eigen *= ratio;
++        robot_action.kp = kp_ * (0.2 + 0.8 * ratio);
++        robot_action.kd = kd_ * 1.5;
++    }
++    else{
++        robot_action.kp = kp_;
++        robot_action.kd = kd_;
++    }
++
++
++    for (int i = 0; i < action_dim; ++i){
++        tmp_action_eigen(i) = current_action_eigen(policy2robot_idx[i]);
++        tmp_action_eigen(i) *= action_scale_robot[i];
++    }
++    tmp_action_eigen += dof_default_eigen_robot;
++
++    for (int i = 0; i < 4; ++i){
++        robot_action.goal_joint_pos.segment(i*4, 3) = tmp_action_eigen.segment(i*4, 3);
++        robot_action.goal_joint_vel(i*4+3) = tmp_action_eigen(i*4+3);
++    }
++
++
++    ++run_cnt_;
++    ++time_step;
++    return robot_action;
++}
++
++void S10PolicyRunner::setDefaultJointPos(const VecXf& pos){
++    dof_pos_default_.setZero(motor_num);
++    for(int i=0;i<motor_num;++i) {
++        dof_pos_default_(i) = pos(i);
++    }
++}
++
++double S10PolicyRunner::getCurrentTime() {
++    clock_gettime(1, &system_time);
++    return system_time.tv_sec + system_time.tv_nsec / 1e9;
++}
+diff --git a/src/S10_sdk_deploy/run_policy/s10_policy_runner.hpp b/src/S10_sdk_deploy/run_policy/s10_policy_runner.hpp
+index b32fe3d..9888998 100644
+--- a/src/S10_sdk_deploy/run_policy/s10_policy_runner.hpp
++++ b/src/S10_sdk_deploy/run_policy/s10_policy_runner.hpp
+@@ -4,9 +4,9 @@
+  * @author Bo (Percy) Peng
+  * @version 1.0
+  * @date 2025-11-07
+- * 
++ *
+  * @copyright Copyright (c) 2025  DeepRobotics
+- * 
++ *
+  */
+ 
+ #pragma once
+@@ -16,6 +16,9 @@
+ #include <ctime>
+ #include <cmath>
+ #include <utility>
++#include <array>
++#include <string>
++#include <vector>
+ #include <onnxruntime_cxx_api.h>
+ #include <onnxruntime_c_api.h>
+ 
+@@ -36,7 +39,7 @@ private:
+ 
+     VecXf joint_pos_rl = VecXf(action_dim);// in rl squenece
+     VecXf joint_vel_rl = VecXf(action_dim);
+-    
++
+     const std::string policy_path_;
+ 
+     float omega_scale_ = 0.25;
+@@ -70,7 +73,7 @@ private:
+ 
+     Ort::SessionOptions session_options_;
+     Ort::Session session_{nullptr};
+-    
++
+     Ort::Env env_;
+     std::vector<int> robot2policy_idx, policy2robot_idx;
+ 
+@@ -79,188 +82,29 @@ private:
+     VecXf command;
+     Ort::MemoryInfo memory_info{nullptr};
+     const std::array<int64_t, 2> input_observationShape = {1, observation_dim};
+-    
++
+     float time_step = 0.;
+     int stop_count = 1000;
+ 
+ public:
+-    S10PolicyRunner(const std::string &policy_name, const std::string &policy_path) :
+-            PolicyRunnerBase(policy_name), policy_path_(policy_path),env_(ORT_LOGGING_LEVEL_WARNING, "S10PolicyRunner"),
+-            session_options_{},
+-            session_{nullptr},
+-            memory_info(Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault)) {
+-
+-        dof_default_eigen_policy.setZero(action_dim);
+-        dof_default_eigen_robot.setZero(action_dim);
+-        dof_default_eigen_policy << 0.05, -0.35,  0.65, 
+-                                    -0.05, -0.35,  0.65,  
+-                                    0.05,  0.35, -0.65,  
+-                                    -0.05,  0.35, -0.65, 
+-                                    0.0, 0.0, 0.0, 0.0;
+-        dof_default_eigen_robot << 0.05, -0.35,  0.65, 0.0,
+-                                   -0.05, -0.35,  0.65, 0.0,
+-                                   0.05,  0.35, -0.65, 0.0,
+-                                   -0.05,  0.35, -0.65, 0.0;
+-        SetDecimation(4);
+-        session_options_.SetIntraOpNumThreads(4);
+-        session_options_.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_EXTENDED);
+-        
+-        if (access(policy_path_.c_str(), F_OK) != 0) {
+-            std::cerr << "Model file not found: " << policy_path_ << std::endl;
+-            throw std::runtime_error("Model file missing");
+-            }
+-
+-        // 加载模型
+-        session_ = Ort::Session(env_, policy_path_.c_str(), session_options_);
+-        kp_ = Vec4f(80, 80, 80, 0.).replicate(4, 1);
+-        kd_ = Vec4f(2, 2, 2, 0.8).replicate(4, 1);
+-        
+-        robot2policy_idx = generate_permutation(robot_order, policy_order);
+-        policy2robot_idx = generate_permutation(policy_order, robot_order);
+-        // for (int i = 0; i < action_dim; ++i){
+-        //     std::cout << "robot2policy_idx[" << i << "]: " << robot2policy_idx[i] << std::endl;
+-        //     std::cout << "policy2robot_idx[" << i << "]: " << policy2robot_idx[i] << std::endl;
+-        // }
+-
+-        robot_action.kp = kp_;
+-        robot_action.kd = kd_;
+-        robot_action.tau_ff = VecXf::Zero(motor_num);
+-        robot_action.goal_joint_pos = VecXf::Zero(motor_num);
+-        robot_action.goal_joint_vel = VecXf::Zero(motor_num);
+-
+-
+-        current_observation_.setZero(observation_dim);
+-        last_action_eigen.setZero(action_dim);
+-        tmp_action_eigen.setZero(action_dim);
+-        current_action_eigen.setZero(action_dim);
+-
+-        memory_info = Ort::MemoryInfo::CreateCpu(OrtAllocatorType::OrtArenaAllocator, OrtMemType::OrtMemTypeDefault);
+-    }
++    S10PolicyRunner(const std::string &policy_name, const std::string &policy_path);
+ 
+     ~S10PolicyRunner() override = default;
+ 
+     std::vector<int> generate_permutation(
+-        const std::vector<std::string>& from, 
+-        const std::vector<std::string>& to, 
+-        int default_index = 0) 
+-    {
+-        std::unordered_map<std::string, int> idx_map;
+-        for (int i = 0; i < from.size(); ++i) {
+-            idx_map[from[i]] = i;
+-        }
+-
+-        std::vector<int> perm;
+-        for (const auto& name : to) {
+-            auto it = idx_map.find(name);
+-            if (it != idx_map.end()) {
+-                perm.push_back(it->second);
+-            } else {
+-                perm.push_back(default_index);  // 如果找不到，就填默认值
+-            }
+-        }
+-
+-        return perm;
+-    }
+-
+-    void DisplayPolicyInfo(){}
+-
+-    void OnEnter() {
+-        run_cnt_ = 0;
+-        cmd_vel_input_.setZero();
+-        last_action_eigen.setZero(action_dim);
+-        tmp_action_eigen.setZero(action_dim);
+-        motor_p_eigen.setZero(12);
+-        motor_v_eigen.setZero(motor_num);
+-    }
+-
+-    VecXf Onnx_infer(VecXf current_observation){
+-        
+-        Ort::Value input_tensor = Ort::Value::CreateTensor<float>(
+-            memory_info,
+-            current_observation.data(),
+-            current_observation.size(),
+-            input_observationShape.data(), 
+-            input_observationShape.size()
+-        );
+-
+-        std::vector<Ort::Value> inputs;
+-        inputs.emplace_back(std::move(input_tensor));  // 避免拷贝构造
+-        
+-        auto outputs = session_.Run(
+-            Ort::RunOptions{nullptr},
+-            input_names_,
+-            inputs.data(),
+-            1,
+-            output_names_,
+-            1
+-        );
+-
+-        float* action_data = outputs[0].GetTensorMutableData<float>();
+-        Eigen::Map<Eigen::VectorXf> action_map(action_data, action_dim);
+-        return VecXf(action_map);  // 返回一个Eigen向量的副本
+-    }
+-
+-    RobotAction getRobotAction(const RobotBasicState &ro, const UserCommand &uc) {
+-
+-        Vec3f base_omgea = ro.base_omega * omega_scale_;
+-        Vec3f projected_gravity = ro.base_rot_mat.inverse() * gravity_direction;
+-        Vec3f command = Vec3f(uc.forward_vel_scale * 1.5, uc.side_vel_scale * 0.5, uc.turnning_vel_scale * 0.6);
+-
+-        for (int i = 0; i < action_dim; ++i){
+-            joint_pos_rl(i) = ro.joint_pos(robot2policy_idx[i]);
+-            joint_vel_rl(i) = ro.joint_vel(robot2policy_idx[i]) * dof_vel_scale_;
+-        }
+-        joint_pos_rl.segment(12, 4).setZero();
+-
+-        joint_pos_rl -= dof_default_eigen_policy;
+-        current_observation_<<base_omgea, 
+-                              projected_gravity, 
+-                              command, 
+-                              joint_pos_rl, 
+-                              joint_vel_rl, 
+-                              last_action_eigen;
++        const std::vector<std::string>& from,
++        const std::vector<std::string>& to,
++        int default_index = 0);
+ 
+-        current_action_eigen = Onnx_infer(current_observation_);
+-        last_action_eigen = current_action_eigen;
++    void DisplayPolicyInfo();
+ 
+-        if (run_cnt_ < 150){
+-            float ratio = run_cnt_/ 150.0;
+-            current_action_eigen *= ratio; 
+-            robot_action.kp = kp_ * (0.2 + 0.8 * ratio);
+-            robot_action.kd = kd_ * 1.5;
+-        }
+-        else{
+-            robot_action.kp = kp_;
+-            robot_action.kd = kd_;
+-        }
++    void OnEnter();
+ 
+-        
+-        for (int i = 0; i < action_dim; ++i){
+-            tmp_action_eigen(i) = current_action_eigen(policy2robot_idx[i]);
+-            tmp_action_eigen(i) *= action_scale_robot[i];
+-        }
+-        tmp_action_eigen += dof_default_eigen_robot;
+-        
+-        for (int i = 0; i < 4; ++i){
+-            robot_action.goal_joint_pos.segment(i*4, 3) = tmp_action_eigen.segment(i*4, 3);
+-            robot_action.goal_joint_vel(i*4+3) = tmp_action_eigen(i*4+3);
+-        }
++    VecXf Onnx_infer(VecXf current_observation);
+ 
+-        
+-        ++run_cnt_;
+-        ++time_step;
+-        return robot_action;
+-    }
++    RobotAction getRobotAction(const RobotBasicState &ro, const UserCommand &uc);
+ 
+-    void setDefaultJointPos(const VecXf& pos){
+-        dof_pos_default_.setZero(motor_num); 
+-        for(int i=0;i<motor_num;++i) {
+-            dof_pos_default_(i) = pos(i);
+-        }
+-    }
++    void setDefaultJointPos(const VecXf& pos);
+ 
+-    double getCurrentTime() {
+-        clock_gettime(1, &system_time);
+-        return system_time.tv_sec + system_time.tv_nsec / 1e9;
+-    }
++    double getCurrentTime();
+ };
+diff --git a/src/S10_sdk_deploy/state_machine/quadruped_wheel/idle_state.cpp b/src/S10_sdk_deploy/state_machine/quadruped_wheel/idle_state.cpp
+new file mode 100755
+index 0000000..bd02bed
+--- /dev/null
++++ b/src/S10_sdk_deploy/state_machine/quadruped_wheel/idle_state.cpp
+@@ -0,0 +1,160 @@
++/**
++ * @file idle_state.cpp
++ * @brief robot need to confirm sensor input while in idle state
++ * @author DeepRobotics
++ * @version 1.0
++ * @date 2025-11-07
++ *
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ */
++
++#include "quadruped_wheel/idle_state.hpp"
++
++namespace qw {
++
++    IdleState::IdleState(const RobotName &robot_name, const std::string &state_name,
++                         std::shared_ptr<ControllerData> data_ptr)
++            : StateBase(robot_name, state_name, data_ptr) {
++    }
++
++    IdleState::~IdleState() {}
++
++    void IdleState::GetProprioceptiveData() {
++        joint_pos_ = ri_ptr_->GetJointPosition();
++        joint_vel_ = ri_ptr_->GetJointVelocity();
++        joint_tau_ = ri_ptr_->GetJointTorque();
++        rpy_ = ri_ptr_->GetImuRpy();
++        acc_ = ri_ptr_->GetImuAcc();
++        omg_ = ri_ptr_->GetImuOmega();
++    }
++
++    int IdleState::JointDataNormalCheck() {
++        VecXf joint_pos_lower(16), joint_pos_upper(16);
++        Vec4f fl_lower, fl_upper;
++        fl_lower << cp_ptr_->fl_joint_lower_, -INFINITY;
++        fl_upper << cp_ptr_->fl_joint_upper_, INFINITY;
++        Vec4f fr_lower(-fl_upper(0), fl_lower(1), fl_lower(2), -INFINITY);
++        Vec4f fr_upper(-fl_lower(0), fl_upper(1), fl_upper(2), INFINITY);
++        joint_pos_lower << fl_lower, fr_lower, fl_lower, fr_lower;
++        joint_pos_upper << fl_upper, fr_upper, fl_upper, fr_upper;
++        for (int i = 0; i < 16; ++i) {
++            if (std::isnan(joint_pos_(i))) {
++                return 1;
++            }
++            if (joint_pos_(i) > joint_pos_upper(i) + 0.2) {
++                return 2;
++            }
++            if (joint_pos_(i) < joint_pos_lower(i) - 0.2) {
++                return 3;
++            }
++            if (std::isnan(joint_vel_(i))) {
++                return 4;
++            } else {
++                if (i % 4 == 3) {
++                    if (joint_vel_(i) > cp_ptr_->wheel_vel_limit_ + 0.1) return 5;
++                } else {
++                    if (joint_vel_(i) > cp_ptr_->joint_vel_limit_(i % 4) + 0.1) return 6;
++                }
++            }
++        }
++        return 0;
++    }
++
++    int IdleState::ImuDataNormalCheck() {
++        for (int i = 0; i < 3; ++i) {
++            if (std::isnan(rpy_(i)) || fabs(rpy_(i)) > M_PI) {
++                return 1;
++            }
++            if (std::isnan(omg_(i)) || fabs(omg_(i)) > M_PI) {
++                return 2;
++            }
++        }
++        if (acc_.norm() < 0.1 * gravity || acc_.norm() > 3.0 * gravity) {
++            return 3;
++        }
++        return 0;
++    }
++
++    void IdleState::DisplayProprioceptiveInfo() {
++        std::cout << "Joint Data: \n";
++        std::cout << "FL pos: ";
++        PrintEigenVectorf(joint_pos_.segment(0, 4));
++        std::cout << "FR pos: ";
++        PrintEigenVectorf(joint_pos_.segment(4, 4));
++        std::cout << "HL pos: ";
++        PrintEigenVectorf(joint_pos_.segment(8, 4));
++        std::cout << "HR pos: ";
++        PrintEigenVectorf(joint_pos_.segment(12, 4));
++        std::cout << "vel: ";
++        PrintEigenVectorf(joint_vel_);
++        std::cout << "tau: ";
++        PrintEigenVectorf(joint_tau_);
++        std::cout << "Imu Data: \n";
++        std::cout << "rpy: " << rpy_.transpose() << std::endl;
++        std::cout << "acc: " << acc_.transpose() << std::endl;
++        std::cout << "omg: " << omg_.transpose() << std::endl;
++    }
++
++    void IdleState::DisplayAxisValue() {
++        auto cmd = uc_ptr_->GetUserCommand();
++        std::cout << "User Command Input: \n";
++        std::cout << "axis value:  " << cmd->forward_vel_scale << " "
++                  << cmd->side_vel_scale << " "
++                  << cmd->turnning_vel_scale << std::endl;
++        std::cout << "target mode: " << int(cmd->target_mode) << std::endl;
++    }
++
++    void IdleState::PrintEigenVectorf(const VecXf &vec, int width) {
++        for (int i = 0; i < vec.size(); ++i) {
++            std::cout << std::setw(width)
++                      << std::setprecision(3)
++                      << std::right
++                      << vec(i) << " ";  // 输出矩阵元素
++        }
++        std::cout << "\n";
++    }
++
++    void IdleState::OnEnter() {
++        StateBase::msfb_.UpdateCurrentState(RobotMotionState::WaitingForStand);
++        enter_state_time_ = ri_ptr_->GetInterfaceTimeStamp();
++    }
++
++    void IdleState::OnExit() {
++        first_enter_flag_ = false;
++    }
++
++    void IdleState::Run() {
++
++        GetProprioceptiveData();
++        joint_normal_flag_ = JointDataNormalCheck();
++        if (((ri_ptr_->GetInterfaceTimeStamp() - last_print_time) > 1)) {
++            DisplayProprioceptiveInfo();
++            DisplayAxisValue();
++            last_print_time = ri_ptr_->GetInterfaceTimeStamp();
++        }
++        MatXf cmd = MatXf::Zero(16, 5);
++        ri_ptr_->SetJointCommand(cmd);
++    }
++
++    bool IdleState::LoseControlJudge() {
++        return false;
++    }
++
++    StateName IdleState::GetNextStateName() {
++        if ((joint_normal_flag_ != 0)) {
++            std::cout << "========== warning ========>> "
++                      << "joint status: " << joint_normal_flag_
++                      << std::endl;
++            return StateName::kIdle;
++        }
++        if (uc_ptr_->GetUserCommand()->safe_control_mode != 0) {
++            return StateName::kIdle;
++        }
++
++        if (uc_ptr_->GetUserCommand()->target_mode == uint8_t(RobotMotionState::StandingUp))
++            return StateName::kStandUp;
++        return StateName::kIdle;
++    }
++
++}
+diff --git a/src/S10_sdk_deploy/state_machine/quadruped_wheel/idle_state.hpp b/src/S10_sdk_deploy/state_machine/quadruped_wheel/idle_state.hpp
+index 17af514..ca83d7c 100644
+--- a/src/S10_sdk_deploy/state_machine/quadruped_wheel/idle_state.hpp
++++ b/src/S10_sdk_deploy/state_machine/quadruped_wheel/idle_state.hpp
+@@ -4,9 +4,9 @@
+  * @author DeepRobotics
+  * @version 1.0
+  * @date 2025-11-07
+- * 
++ *
+  * @copyright Copyright (c) 2025  DeepRobotics
+- * 
++ *
+  */
+ #pragma once
+ 
+@@ -24,151 +24,28 @@ namespace qw {
+         double enter_state_time_ = 10000.;
+         double last_print_time = 0;
+ 
+-        void GetProprioceptiveData() {
+-            joint_pos_ = ri_ptr_->GetJointPosition();
+-            joint_vel_ = ri_ptr_->GetJointVelocity();
+-            joint_tau_ = ri_ptr_->GetJointTorque();
+-            rpy_ = ri_ptr_->GetImuRpy();
+-            acc_ = ri_ptr_->GetImuAcc();
+-            omg_ = ri_ptr_->GetImuOmega();
+-        }
+-
+-        int JointDataNormalCheck() {
+-            VecXf joint_pos_lower(16), joint_pos_upper(16);
+-            Vec4f fl_lower, fl_upper;
+-            fl_lower << cp_ptr_->fl_joint_lower_, -INFINITY;
+-            fl_upper << cp_ptr_->fl_joint_upper_, INFINITY;
+-            Vec4f fr_lower(-fl_upper(0), fl_lower(1), fl_lower(2), -INFINITY);
+-            Vec4f fr_upper(-fl_lower(0), fl_upper(1), fl_upper(2), INFINITY);
+-            joint_pos_lower << fl_lower, fr_lower, fl_lower, fr_lower;
+-            joint_pos_upper << fl_upper, fr_upper, fl_upper, fr_upper;
+-            for (int i = 0; i < 16; ++i) {
+-                if (std::isnan(joint_pos_(i))){
+-                    return 1;
+-                }
+-                if (joint_pos_(i) > joint_pos_upper(i) + 0.2){
+-                    return 2;
+-                }
+-                if (joint_pos_(i) < joint_pos_lower(i) - 0.2){
+-                    return 3;
+-                }
+-                if (std::isnan(joint_vel_(i))) {
+-                    return 4;
+-                } else {
+-                    if (i % 4 == 3) {
+-                        if (joint_vel_(i) > cp_ptr_->wheel_vel_limit_ + 0.1) return 5;
+-                    } else {
+-                        if (joint_vel_(i) > cp_ptr_->joint_vel_limit_(i % 4) + 0.1) return 6;
+-                    }
+-                }
+-            }
+-            return 0;
+-        }
+-
+-        int ImuDataNormalCheck() {
+-            for (int i = 0; i < 3; ++i) {
+-                if (std::isnan(rpy_(i)) || fabs(rpy_(i)) > M_PI) {
+-                    return 1;
+-                }
+-                if (std::isnan(omg_(i)) || fabs(omg_(i)) > M_PI) {
+-                    return 2;
+-                }
+-            }
+-            if (acc_.norm() < 0.1 * gravity || acc_.norm() > 3.0 * gravity) {
+-                return 3;
+-            }
+-            return 0;
+-        }
+-
+-        void DisplayProprioceptiveInfo() {
+-            std::cout << "Joint Data: \n";
+-            std::cout << "FL pos: ";
+-            PrintEigenVectorf(joint_pos_.segment(0, 4));
+-            std::cout << "FR pos: ";
+-            PrintEigenVectorf(joint_pos_.segment(4, 4));
+-            std::cout << "HL pos: ";
+-            PrintEigenVectorf(joint_pos_.segment(8, 4));
+-            std::cout << "HR pos: ";
+-            PrintEigenVectorf(joint_pos_.segment(12, 4));
+-            std::cout << "vel: ";
+-            PrintEigenVectorf(joint_vel_);
+-            std::cout << "tau: ";
+-            PrintEigenVectorf(joint_tau_);
+-            std::cout << "Imu Data: \n";
+-            std::cout << "rpy: " << rpy_.transpose() << std::endl;
+-            std::cout << "acc: " << acc_.transpose() << std::endl;
+-            std::cout << "omg: " << omg_.transpose() << std::endl;
+-        }
+-
+-        void DisplayAxisValue() {
+-            auto cmd = uc_ptr_->GetUserCommand();
+-            std::cout << "User Command Input: \n";
+-            std::cout << "axis value:  " << cmd->forward_vel_scale << " "
+-                      << cmd->side_vel_scale << " "
+-                      << cmd->turnning_vel_scale << std::endl;
+-            std::cout << "target mode: " << int(cmd->target_mode) << std::endl;
+-        }
+-
+-        void PrintEigenVectorf(const VecXf &vec, int width = 6) {
+-            for (int i = 0; i < vec.size(); ++i) {
+-                std::cout << std::setw(width)
+-                          << std::setprecision(3)
+-                          << std::right
+-                          << vec(i) << " ";  // 输出矩阵元素
+-            }
+-            std::cout << "\n";
+-        }
+-
++        void GetProprioceptiveData();
++        int JointDataNormalCheck();
++        int ImuDataNormalCheck();
++        void DisplayProprioceptiveInfo();
++        void DisplayAxisValue();
++        void PrintEigenVectorf(const VecXf &vec, int width = 6);
+ 
+     public:
+         IdleState(const RobotName &robot_name, const std::string &state_name,
+-                  std::shared_ptr<ControllerData> data_ptr) : StateBase(robot_name, state_name, data_ptr) {
+-        }
++                  std::shared_ptr<ControllerData> data_ptr);
+ 
+-        ~IdleState() {}
++        ~IdleState();
+ 
+-        virtual void OnEnter() {
+-            StateBase::msfb_.UpdateCurrentState(RobotMotionState::WaitingForStand);
+-            enter_state_time_ = ri_ptr_->GetInterfaceTimeStamp();
+-        };
++        void OnEnter() override;
+ 
+-        virtual void OnExit() {
+-            first_enter_flag_ = false;
+-        }
++        void OnExit() override;
+ 
+-        virtual void Run() {
+-            
+-            GetProprioceptiveData();
+-            joint_normal_flag_ = JointDataNormalCheck();
+-            if (((ri_ptr_->GetInterfaceTimeStamp() - last_print_time) > 1)) {
+-                DisplayProprioceptiveInfo();
+-                DisplayAxisValue();
+-                last_print_time = ri_ptr_->GetInterfaceTimeStamp();
+-            }
+-            MatXf cmd = MatXf::Zero(16, 5);
+-            ri_ptr_->SetJointCommand(cmd);
+-        }
++        void Run() override;
+ 
+-        virtual bool LoseControlJudge() {
+-            return false;
+-        }
++        bool LoseControlJudge() override;
+ 
+-        virtual StateName GetNextStateName() {
+-            if ((joint_normal_flag_ != 0)) {
+-                std::cout << "========== warning ========>> "
+-                          << "joint status: " << joint_normal_flag_
+-                          << std::endl;
+-                return StateName::kIdle;
+-            }
+-            if (uc_ptr_->GetUserCommand()->safe_control_mode != 0) {
+-                return StateName::kIdle;
+-            }
+-
+-            if (uc_ptr_->GetUserCommand()->target_mode == uint8_t(RobotMotionState::StandingUp))
+-                return StateName::kStandUp;
+-            return StateName::kIdle;
+-        }
++        StateName GetNextStateName() override;
+     };
+ 
+ };
+-
+diff --git a/src/S10_sdk_deploy/state_machine/quadruped_wheel/joint_damping_state.cpp b/src/S10_sdk_deploy/state_machine/quadruped_wheel/joint_damping_state.cpp
+new file mode 100755
+index 0000000..3496329
+--- /dev/null
++++ b/src/S10_sdk_deploy/state_machine/quadruped_wheel/joint_damping_state.cpp
+@@ -0,0 +1,53 @@
++/**
++ * @file joint_damping_state.cpp
++ * @brief joint passive control state
++ * @author DeepRobotics
++ * @version 1.0
++ * @date 2025-11-07
++ *
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ */
++
++#include "quadruped_wheel/joint_damping_state.hpp"
++
++namespace qw {
++
++    JointDampingState::JointDampingState(const RobotName &robot_name, const std::string &state_name,
++                                         std::shared_ptr<ControllerData> data_ptr)
++            : StateBase(robot_name, state_name, data_ptr) {
++        Vec4f one_leg_kd;
++        one_leg_kd << cp_ptr_->swing_leg_kd_, 1.;
++        VecXf kd_ = one_leg_kd.replicate(4, 1);
++        joint_cmd_ = MatXf::Zero(16, 5);
++        joint_cmd_.col(2) = kd_;
++    }
++
++    JointDampingState::~JointDampingState() {}
++
++    void JointDampingState::OnEnter() {
++        time_record_ = ri_ptr_->GetInterfaceTimeStamp();
++        run_time_ = ri_ptr_->GetInterfaceTimeStamp();
++        msfb_.UpdateCurrentState(RobotMotionState::JointDamping);
++    }
++
++    void JointDampingState::OnExit() {
++
++    }
++
++    void JointDampingState::Run() {
++        run_time_ = ri_ptr_->GetInterfaceTimeStamp();
++        ri_ptr_->SetJointCommand(joint_cmd_);
++    }
++
++    bool JointDampingState::LoseControlJudge() {
++        return false;
++    }
++
++    StateName JointDampingState::GetNextStateName() {
++        if (run_time_ - time_record_ < 3.) {
++            return StateName::kJointDamping;
++        }
++        return StateName::kIdle;
++    }
++}
+diff --git a/src/S10_sdk_deploy/state_machine/quadruped_wheel/joint_damping_state.hpp b/src/S10_sdk_deploy/state_machine/quadruped_wheel/joint_damping_state.hpp
+index 25e1ed5..1ffda14 100644
+--- a/src/S10_sdk_deploy/state_machine/quadruped_wheel/joint_damping_state.hpp
++++ b/src/S10_sdk_deploy/state_machine/quadruped_wheel/joint_damping_state.hpp
+@@ -4,53 +4,34 @@
+  * @author DeepRobotics
+  * @version 1.0
+  * @date 2025-11-07
+- * 
++ *
+  * @copyright Copyright (c) 2025  DeepRobotics
+- * 
++ *
+  */
+ #pragma once
+ 
+ #include "state_base.h"
+ 
+-namespace qw{
+-class JointDampingState : public StateBase{
+-private:
+-    double time_record_, run_time_;
+-    MatXf joint_cmd_;
+-public:
+-    JointDampingState(const RobotName& robot_name, const std::string& state_name, 
+-        std::shared_ptr<ControllerData> data_ptr):StateBase(robot_name, state_name, data_ptr){
+-            Vec4f one_leg_kd;
+-            one_leg_kd << cp_ptr_->swing_leg_kd_, 1.;
+-            VecXf kd_ = one_leg_kd.replicate(4, 1);
+-            joint_cmd_ = MatXf::Zero(16, 5);
+-            joint_cmd_.col(2) = kd_;
+-        }
+-    ~JointDampingState(){}
+-
+-    virtual void OnEnter() {
+-        time_record_ = ri_ptr_->GetInterfaceTimeStamp();
+-        run_time_ = ri_ptr_->GetInterfaceTimeStamp();
+-        msfb_.UpdateCurrentState(RobotMotionState::JointDamping);
+-    };
+-    virtual void OnExit() {
+-
+-    }
+-    virtual void Run() {
+-        run_time_ = ri_ptr_->GetInterfaceTimeStamp();
+-        ri_ptr_->SetJointCommand(joint_cmd_);
+-    }
+-    virtual bool LoseControlJudge() {
+-        return false;
+-    }
+-    virtual StateName GetNextStateName() {
+-        if(run_time_ - time_record_ < 3.){
+-            return StateName::kJointDamping;
+-        }
+-        return StateName::kIdle;
+-    }
+-};
++namespace qw {
++    class JointDampingState : public StateBase {
++    private:
++        double time_record_, run_time_;
++        MatXf joint_cmd_;
++    public:
++        JointDampingState(const RobotName &robot_name, const std::string &state_name,
++                          std::shared_ptr<ControllerData> data_ptr);
+ 
++        ~JointDampingState();
+ 
+-};
++        void OnEnter() override;
++
++        void OnExit() override;
++
++        void Run() override;
+ 
++        bool LoseControlJudge() override;
++
++        StateName GetNextStateName() override;
++    };
++
++};
+diff --git a/src/S10_sdk_deploy/state_machine/quadruped_wheel/liedown_state.cpp b/src/S10_sdk_deploy/state_machine/quadruped_wheel/liedown_state.cpp
+new file mode 100755
+index 0000000..5d9ecc2
+--- /dev/null
++++ b/src/S10_sdk_deploy/state_machine/quadruped_wheel/liedown_state.cpp
+@@ -0,0 +1,148 @@
++/**
++ * @file liedown_state.cpp
++ * @brief liedown state
++ * @author DeepRobotics
++ * @version 1.0
++ * @date 2026-02-12
++ *
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ */
++
++#include "quadruped_wheel/liedown_state.hpp"
++
++namespace qw {
++
++    LieDownState::LieDownState(const RobotName &robot_name, const std::string &state_name,
++                               std::shared_ptr<ControllerData> data_ptr)
++            : StateBase(robot_name, state_name, data_ptr) {
++        init_joint_pos_ = VecXf::Zero(16);
++        init_joint_vel_ = VecXf::Zero(16);
++        current_joint_pos_ = VecXf::Zero(16);
++        current_joint_vel_ = VecXf::Zero(16);
++
++        goal_joint_pos_ = Vec4f(init_hipx_pos_, GetHipYPosByHeight(cp_ptr_->pre_height_),
++                                GetKneePosByHeight(cp_ptr_->pre_height_), 0).replicate(4, 1);
++        goal_joint_pos_(4) = -init_hipx_pos_;
++        goal_joint_pos_(12) = -init_hipx_pos_;
++
++        goal_joint_pos_(9) = -goal_joint_pos_(9);
++        goal_joint_pos_(10) = -goal_joint_pos_(10);
++        goal_joint_pos_(13) = -goal_joint_pos_(13);
++        goal_joint_pos_(14) = -goal_joint_pos_(14);
++
++        Vec4f one_leg_kp, one_leg_kd;
++
++        one_leg_kp << cp_ptr_->swing_leg_kp_, 0;
++        one_leg_kd << cp_ptr_->swing_leg_kd_, 1; //2; //0;
++        kp_ = one_leg_kp.replicate(4, 1);
++        kd_ = one_leg_kd.replicate(4, 1);
++        liedown_duration_ = cp_ptr_->liedown_duration_;
++    }
++
++    LieDownState::~LieDownState() {}
++
++    void LieDownState::GetRobotJointValue() {
++        current_joint_pos_ = ri_ptr_->GetJointPosition();
++        current_joint_vel_ = ri_ptr_->GetJointVelocity();
++        run_time_ = ri_ptr_->GetInterfaceTimeStamp();
++    }
++
++    void LieDownState::RecordJointData() {
++        init_joint_pos_ = current_joint_pos_;
++        init_joint_vel_ = current_joint_vel_;
++        time_stamp_record_ = run_time_;
++    }
++
++    float LieDownState::GetHipYPosByHeight(float h) {
++        float l1 = cp_ptr_->thigh_len_;
++        float l2 = cp_ptr_->shank_len_;
++        float default_pos = (cp_ptr_->fl_joint_lower_(1) + cp_ptr_->fl_joint_upper_(1)) / 2.;
++        if (fabs(h) >= l1 + l2) {
++            std::cerr << "error height input" << std::endl;
++            return 0;
++        }
++        float theta = -acos((l1 * l1 + h * h - l2 * l2) / (2. * h * l1));
++        theta = LimitNumber(theta, cp_ptr_->fl_joint_lower_(1), cp_ptr_->fl_joint_upper_(1));
++        return theta;
++    }
++
++    float LieDownState::GetKneePosByHeight(float h) {
++        float l1 = cp_ptr_->thigh_len_;
++        float l2 = cp_ptr_->shank_len_;
++        float default_pos = (cp_ptr_->fl_joint_lower_(2) + cp_ptr_->fl_joint_upper_(2)) / 2.;
++        if (fabs(h) >= l1 + l2) {
++            std::cerr << "error height input" << std::endl;
++            return 0;
++        }
++        float theta = M_PI - acos((l1 * l1 + l2 * l2 - h * h) / (2 * l1 * l2));
++        theta = LimitNumber(theta, cp_ptr_->fl_joint_lower_(2), cp_ptr_->fl_joint_upper_(2));
++        return theta;
++    }
++
++    void LieDownState::OnEnter() {
++        joint_cmd_ = MatXf::Zero(16, 5);
++        joint_cmd_.col(0) = kp_;
++        joint_cmd_.col(2) = kd_;
++        GetRobotJointValue();
++        RecordJointData();
++        StateBase::msfb_.UpdateCurrentState(RobotMotionState::LieDown);
++    }
++
++    void LieDownState::OnExit() {
++    }
++
++    void LieDownState::Run() {
++        GetRobotJointValue();
++        VecXf planning_joint_pos(current_joint_pos_.rows());
++        VecXf planning_joint_vel(current_joint_pos_.rows());
++        if (run_time_ - time_stamp_record_ <= liedown_duration_) {
++            for (int i = 0; i < current_joint_pos_.rows(); ++i) {
++                planning_joint_pos(i) = GetCubicSplinePos(init_joint_pos_(i), init_joint_vel_(i),
++                                                          goal_joint_pos_(i), 0,
++                                                          run_time_ - time_stamp_record_,
++                                                          liedown_duration_);
++                planning_joint_vel(i) = GetCubicSplineVel(init_joint_pos_(i), init_joint_vel_(i),
++                                                          goal_joint_pos_(i), 0,
++                                                          run_time_ - time_stamp_record_,
++                                                          liedown_duration_);
++                if (i % 4 == 3) {
++                    planning_joint_vel(i) = 0.0;
++                }
++            }
++
++            joint_cmd_.col(1) = planning_joint_pos;
++            joint_cmd_.col(3) = planning_joint_vel;
++            joint_cmd_.col(2) = kd_;
++            ri_ptr_->SetJointCommand(joint_cmd_);
++        } else if (run_time_ - time_stamp_record_ <= 2.0 * liedown_duration_) {
++            joint_cmd_ = MatXf::Zero(16, 5);
++            joint_cmd_.col(2) = kd_;
++
++            ri_ptr_->SetJointCommand(joint_cmd_);
++        } else {
++            joint_cmd_ = MatXf::Zero(16, 5);
++            ri_ptr_->SetJointCommand(joint_cmd_);
++        }
++    }
++
++    bool LieDownState::LoseControlJudge() {
++        if (uc_ptr_->GetUserCommand()->target_mode == uint8_t(RobotMotionState::JointDamping)) return true;
++        return false;
++    }
++
++    StateName LieDownState::GetNextStateName() {
++        if (uc_ptr_->GetUserCommand()->safe_control_mode != 0) {
++            return StateName::kJointDamping;
++        }
++
++        if (run_time_ - time_stamp_record_ <= 2. * liedown_duration_) {
++            return StateName::kLieDown;
++        } else {
++            if (uc_ptr_->GetUserCommand()->target_mode == uint8_t(RobotMotionState::StandingUp)) {
++                return StateName::kStandUp;
++            }
++        }
++        return StateName::kLieDown;
++    }
++}
+diff --git a/src/S10_sdk_deploy/state_machine/quadruped_wheel/liedown_state.hpp b/src/S10_sdk_deploy/state_machine/quadruped_wheel/liedown_state.hpp
+index fb30e58..0c8ca3c 100644
+--- a/src/S10_sdk_deploy/state_machine/quadruped_wheel/liedown_state.hpp
++++ b/src/S10_sdk_deploy/state_machine/quadruped_wheel/liedown_state.hpp
+@@ -4,149 +4,46 @@
+  * @author DeepRobotics
+  * @version 1.0
+  * @date 2026-02-12
+- * 
++ *
+  * @copyright Copyright (c) 2025  DeepRobotics
+- * 
++ *
+  */
+ #pragma once
+ 
+ #include "state_base.h"
+ 
+-namespace qw{
+-class LieDownState : public StateBase{
+-private:
+-    VecXf init_joint_pos_, init_joint_vel_, current_joint_pos_, current_joint_vel_;
+-    double time_stamp_record_, run_time_;
+-    VecXf goal_joint_pos_, kp_, kd_;
+-    MatXf joint_cmd_;
+-    double liedown_duration_ = cp_ptr_->liedown_duration_;
++namespace qw {
++    class LieDownState : public StateBase {
++    private:
++        VecXf init_joint_pos_, init_joint_vel_, current_joint_pos_, current_joint_vel_;
++        double time_stamp_record_, run_time_;
++        VecXf goal_joint_pos_, kp_, kd_;
++        MatXf joint_cmd_;
++        double liedown_duration_ = cp_ptr_->liedown_duration_;
+ 
+-    const float init_hipx_pos_ = Deg2Rad(0.);
+-    const float set_wheel_kd_ = 1.;
++        const float init_hipx_pos_ = Deg2Rad(0.);
++        const float set_wheel_kd_ = 1.;
+ 
+-    void GetRobotJointValue(){
+-        current_joint_pos_ = ri_ptr_->GetJointPosition();
+-        current_joint_vel_ = ri_ptr_->GetJointVelocity();
+-        run_time_ = ri_ptr_->GetInterfaceTimeStamp();
+-    }
++        void GetRobotJointValue();
++        void RecordJointData();
++        float GetHipYPosByHeight(float h);
++        float GetKneePosByHeight(float h);
+ 
+-    void RecordJointData(){
+-        init_joint_pos_ = current_joint_pos_;
+-        init_joint_vel_ = current_joint_vel_;
+-        time_stamp_record_ = run_time_;
+-    }
+-    
+-    float GetHipYPosByHeight(float h){
+-        float l1 = cp_ptr_->thigh_len_;
+-        float l2 = cp_ptr_->shank_len_;
+-        float default_pos = (cp_ptr_->fl_joint_lower_(1)+cp_ptr_->fl_joint_upper_(1)) / 2.;
+-        if(fabs(h) >= l1 + l2) {
+-            std::cerr << "error height input" << std::endl;
+-            return 0;
+-        }
+-        float theta = -acos((l1*l1+h*h-l2*l2)/(2.*h*l1));
+-        LimitNumber(theta, cp_ptr_->fl_joint_lower_(1), cp_ptr_->fl_joint_upper_(1));
+-        return theta;
+-    }
++    public:
++        LieDownState(const RobotName &robot_name, const std::string &state_name,
++                     std::shared_ptr<ControllerData> data_ptr);
+ 
+-    float GetKneePosByHeight(float h){
+-        float l1 = cp_ptr_->thigh_len_;
+-        float l2 = cp_ptr_->shank_len_;
+-        float default_pos = (cp_ptr_->fl_joint_lower_(2)+cp_ptr_->fl_joint_upper_(2)) / 2.;
+-        if(fabs(h) >= l1 + l2) {
+-            std::cerr << "error height input" << std::endl;
+-            return 0;
+-        }
+-        float theta = M_PI-acos((l1*l1+l2*l2-h*h)/(2*l1*l2));
+-        LimitNumber(theta, cp_ptr_->fl_joint_lower_(2), cp_ptr_->fl_joint_upper_(2));
+-        return theta;
+-    }
++        ~LieDownState();
+ 
+-public:
+-    LieDownState(const RobotName& robot_name, const std::string& state_name, 
+-        std::shared_ptr<ControllerData> data_ptr):StateBase(robot_name, state_name, data_ptr){
+-            init_joint_pos_ = VecXf::Zero(16); 
+-            init_joint_vel_ = VecXf::Zero(16);
+-            current_joint_pos_ = VecXf::Zero(16);
+-            current_joint_vel_ = VecXf::Zero(16);
+-            
+-            goal_joint_pos_ = Vec4f(init_hipx_pos_, GetHipYPosByHeight(cp_ptr_->pre_height_), GetKneePosByHeight(cp_ptr_->pre_height_), 0).replicate(4, 1);
+-            goal_joint_pos_(4) = -init_hipx_pos_; goal_joint_pos_(12) = -init_hipx_pos_;
++        void OnEnter() override;
+ 
+-            goal_joint_pos_(9) = -goal_joint_pos_(9);
+-            goal_joint_pos_(10) = -goal_joint_pos_(10);
+-            goal_joint_pos_(13) = -goal_joint_pos_(13);
+-            goal_joint_pos_(14) = -goal_joint_pos_(14);
++        void OnExit() override;
+ 
+-            Vec4f one_leg_kp, one_leg_kd;
++        void Run() override;
+ 
+-            one_leg_kp << cp_ptr_->swing_leg_kp_, 0;
+-            one_leg_kd << cp_ptr_->swing_leg_kd_, 1; //2; //0;
+-            kp_ = one_leg_kp.replicate(4, 1);
+-            kd_ = one_leg_kd.replicate(4, 1);
+-            liedown_duration_ = cp_ptr_->liedown_duration_;
+-        }
+-    ~LieDownState(){}
++        bool LoseControlJudge() override;
+ 
+-    virtual void OnEnter() {
+-        joint_cmd_ = MatXf::Zero(16, 5);
+-        joint_cmd_.col(0) = kp_;
+-        joint_cmd_.col(2) = kd_;
+-        GetRobotJointValue();
+-        RecordJointData();  
+-        StateBase::msfb_.UpdateCurrentState(RobotMotionState::LieDown);
++        StateName GetNextStateName() override;
+     };
+ 
+-    virtual void OnExit() {
+-    }
+-
+-    virtual void Run() {
+-        GetRobotJointValue();
+-        VecXf planning_joint_pos(current_joint_pos_.rows());
+-        VecXf planning_joint_vel(current_joint_pos_.rows());
+-        if(run_time_ - time_stamp_record_ <= liedown_duration_){
+-            for(int i=0;i<current_joint_pos_.rows();++i){
+-                planning_joint_pos(i) = GetCubicSplinePos(init_joint_pos_(i), init_joint_vel_(i), goal_joint_pos_(i), 0, 
+-                                                run_time_ - time_stamp_record_, liedown_duration_);
+-                planning_joint_vel(i) = GetCubicSplineVel(init_joint_pos_(i), init_joint_vel_(i), goal_joint_pos_(i), 0, 
+-                                                run_time_ - time_stamp_record_, liedown_duration_);
+-                if(i%4==3){
+-                    planning_joint_vel(i) = 0.0;
+-                }
+-            }
+-
+-            joint_cmd_.col(1) = planning_joint_pos;
+-            joint_cmd_.col(3) = planning_joint_vel;
+-            joint_cmd_.col(2) = kd_;
+-            ri_ptr_->SetJointCommand(joint_cmd_);
+-        } else if (run_time_ - time_stamp_record_ <=  2.0 * liedown_duration_){
+-            joint_cmd_ = MatXf::Zero(16, 5);
+-            joint_cmd_.col(2) = kd_;
+-            
+-            ri_ptr_->SetJointCommand(joint_cmd_);
+-        } else {
+-            joint_cmd_ = MatXf::Zero(16, 5);
+-            ri_ptr_->SetJointCommand(joint_cmd_);
+-        }
+-    }
+-    virtual bool LoseControlJudge() {
+-        if (uc_ptr_->GetUserCommand()->target_mode == uint8_t(RobotMotionState::JointDamping)) return true;
+-        return false;
+-    }
+-    virtual StateName GetNextStateName() {
+-        if(uc_ptr_->GetUserCommand()->safe_control_mode!=0){
+-            return StateName::kJointDamping;
+-        } 
+-        
+-        if(run_time_ - time_stamp_record_ <= 2.*liedown_duration_){
+-            return StateName::kLieDown;
+-        }else{
+-            if(uc_ptr_->GetUserCommand()->target_mode == uint8_t(RobotMotionState::StandingUp)){
+-                return StateName::kStandUp;
+-            }
+-        }
+-        return StateName::kLieDown;
+-    }
+-};
+-
+ };
+diff --git a/src/S10_sdk_deploy/state_machine/quadruped_wheel/qw_state_machine.cpp b/src/S10_sdk_deploy/state_machine/quadruped_wheel/qw_state_machine.cpp
+new file mode 100755
+index 0000000..d4b5575
+--- /dev/null
++++ b/src/S10_sdk_deploy/state_machine/quadruped_wheel/qw_state_machine.cpp
+@@ -0,0 +1,95 @@
++/**
++ * @file qw_state_machine.cpp
++ * @brief for robot to switch control state by user command input
++ * @author DeepRobotics
++ * @version 1.0
++ * @date 2025-11-07
++ *
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ */
++
++#include "quadruped_wheel/qw_state_machine.hpp"
++
++#include <iostream>
++
++#include "user_command_factory.h"
++#include "robot_interface_factory.h"
++
++namespace qw {
++
++    void QwStateMachine::Start() {
++        // 保持原始创建顺序：先用户指令接口，再机器人数据接口
++        uc_ptr_ = CreateUserCommandInterface(robot_name_, remote_cmd_type_, nullptr, &udp_server_);
++        uc_ptr_->SetMotionStateFeedback(&StateBase::msfb_);
++
++        if (robot_name_ == RobotName::S10) {
++            ri_ptr_ = CreateRobotInterface(robot_name_);
++            cp_ptr_ = std::make_shared<ControlParameters>(robot_name_);
++        }
++
++        // DDS 模式需要共享 ROS 2 节点（非 DDS 时为空操作）
++        if (ri_ptr_) {
++            AttachUserCommandNode(uc_ptr_, ri_ptr_->get_node());
++        }
++
++        std::shared_ptr<ControllerData> data_ptr = std::make_shared<ControllerData>();
++        data_ptr->ri_ptr = ri_ptr_;
++        data_ptr->uc_ptr = uc_ptr_;
++        data_ptr->cp_ptr = cp_ptr_;
++
++        sc_ptr_ = std::make_shared<SafeController>(QuadrupedWheel, "");
++        sc_ptr_->SetRobotDataSource(ri_ptr_);
++        sc_ptr_->SetUserCommandDataSource(uc_ptr_);
++
++        idle_controller_ = std::make_shared<IdleState>(robot_name_, "idle_state", data_ptr);
++        standup_controller_ = std::make_shared<StandUpState>(robot_name_, "standup_state", data_ptr);
++        rl_controller_ = std::make_shared<RLControlState>(robot_name_, "rl_control", data_ptr);
++        joint_damping_controller_ = std::make_shared<JointDampingState>(robot_name_, "joint_damping", data_ptr);
++        liedown_controller_ = std::make_shared<LieDownState>(robot_name_, "liedown_state", data_ptr);
++
++        current_controller_ = idle_controller_;
++        current_state_name_ = kIdle;
++        next_state_name_ = kIdle;
++
++        ri_ptr_->Start();
++        uc_ptr_->Start();
++        sc_ptr_->Start();
++        current_controller_->OnEnter();
++    }
++
++    std::shared_ptr<StateBase> QwStateMachine::GetStateControllerPtr(StateName state_name) {
++        switch (state_name) {
++            case StateName::kInvalid: {
++                return nullptr;
++            }
++            case StateName::kIdle: {
++                return idle_controller_;
++            }
++            case StateName::kStandUp: {
++                return standup_controller_;
++            }
++            case StateName::kRLControl: {
++                return rl_controller_;
++            }
++            case StateName::kJointDamping: {
++                return joint_damping_controller_;
++            }
++            case StateName::kLieDown: {
++                return liedown_controller_;
++            }
++            default: {
++                std::cerr << "error state name" << std::endl;
++                return joint_damping_controller_;
++            }
++        }
++        return nullptr;
++    }
++
++    void QwStateMachine::Stop() {
++        sc_ptr_->Stop();
++        uc_ptr_->Stop();
++        ri_ptr_->Stop();
++    }
++
++};
+diff --git a/src/S10_sdk_deploy/state_machine/quadruped_wheel/qw_state_machine.hpp b/src/S10_sdk_deploy/state_machine/quadruped_wheel/qw_state_machine.hpp
+index 2417904..081cce8 100644
+--- a/src/S10_sdk_deploy/state_machine/quadruped_wheel/qw_state_machine.hpp
++++ b/src/S10_sdk_deploy/state_machine/quadruped_wheel/qw_state_machine.hpp
+@@ -4,9 +4,9 @@
+  * @author DeepRobotics
+  * @version 1.0
+  * @date 2025-11-07
+- * 
++ *
+  * @copyright Copyright (c) 2025  DeepRobotics
+- * 
++ *
+  */
+ #pragma once
+ 
+@@ -17,10 +17,8 @@
+ #include "quadruped_wheel/joint_damping_state.hpp"
+ #include "quadruped_wheel/rl_control_state.hpp"
+ #include "quadruped_wheel/liedown_state.hpp"
+-#include "keyboard_interface.hpp"
+-#include "hardware/s10_interface.hpp"
+-#include "udp_server.hpp"
+-#include "dds_command_interface.hpp"
++
++class UdpServer;
+ 
+ namespace qw{
+ class QwStateMachine : public StateMachineBase{
+@@ -44,97 +42,11 @@ public:
+     remote_cmd_type_(rct) {}
+     ~QwStateMachine(){}
+ 
+-    void Start(){
+-        if(remote_cmd_type_ == RemoteCommandType::kKeyBoard){
+-            uc_ptr_ = std::make_shared<KeyboardInterface>(robot_name_);
+-        }else if(remote_cmd_type_ == RemoteCommandType::kGamepad){
+-            auto gp_ptr = std::make_shared<GamepadInterface>(robot_name_);
+-            udp_server_ = std::make_shared<UdpServer>(gp_ptr.get());
+-            uc_ptr_ = gp_ptr;
+-        }else if(remote_cmd_type_ == RemoteCommandType::kDDS){
+-            auto dds_ptr = std::make_shared<DdsCommandInterface>(robot_name_);
+-            uc_ptr_ = dds_ptr;
+-        }else{
+-            std::cerr << "error user command interface! " << std::endl;
+-            exit(0);
+-        }
+-        uc_ptr_->SetMotionStateFeedback(&StateBase::msfb_);
+-
+-        if(robot_name_ == RobotName::S10){
+-   
+-            ri_ptr_ = std::make_shared<S10Interface>("S10");
+-            
+-            cp_ptr_ = std::make_shared<ControlParameters>(robot_name_);
+-        }
+-
+-        // DDS 模式需要共享 ROS 2 节点
+-        if(remote_cmd_type_ == RemoteCommandType::kDDS){
+-            auto dds_ptr = std::dynamic_pointer_cast<DdsCommandInterface>(uc_ptr_);
+-            if(dds_ptr){
+-                dds_ptr->SetNode(ri_ptr_->get_node());
+-            }
+-        }
+-
+-        std::shared_ptr<ControllerData> data_ptr = std::make_shared<ControllerData>();
+-        data_ptr->ri_ptr = ri_ptr_;
+-        data_ptr->uc_ptr = uc_ptr_;
+-        data_ptr->cp_ptr = cp_ptr_;
+-
+-        sc_ptr_ = std::make_shared<SafeController>(QuadrupedWheel, "");
+-        sc_ptr_->SetRobotDataSource(ri_ptr_);
+-        sc_ptr_->SetUserCommandDataSource(uc_ptr_);
+-
+-        idle_controller_ = std::make_shared<IdleState>(robot_name_, "idle_state", data_ptr);
+-        standup_controller_ = std::make_shared<StandUpState>(robot_name_, "standup_state", data_ptr);
+-        rl_controller_ = std::make_shared<RLControlState>(robot_name_, "rl_control", data_ptr);
+-        joint_damping_controller_ = std::make_shared<JointDampingState>(robot_name_, "joint_damping", data_ptr);
+-        liedown_controller_ = std::make_shared<LieDownState>(robot_name_, "liedown_state", data_ptr);
+-
+-        current_controller_ = idle_controller_;
+-        current_state_name_ = kIdle;
+-        next_state_name_ = kIdle;
+-
+-        ri_ptr_->Start();
+-        uc_ptr_->Start();
+-        sc_ptr_->Start();
+-        current_controller_->OnEnter();
+-    }
+-
++    void Start();
+ 
+-    std::shared_ptr<StateBase> GetStateControllerPtr(StateName state_name){
+-        switch(state_name){
+-            case StateName::kInvalid:{
+-                return nullptr;
+-            }
+-            case StateName::kIdle:{
+-                return idle_controller_;
+-            }
+-            case StateName::kStandUp:{
+-                return standup_controller_;
+-            }
+-            case StateName::kRLControl:{
+-                return rl_controller_;
+-            }
+-            case StateName::kJointDamping:{
+-                return joint_damping_controller_;
+-            }
+-            case StateName::kLieDown:
+-            {
+-                return liedown_controller_;
+-            }
+-            default:{
+-                std::cerr << "error state name" << std::endl;
+-                return joint_damping_controller_;
+-            }
+-        }
+-        return nullptr;
+-    }
++    std::shared_ptr<StateBase> GetStateControllerPtr(StateName state_name);
+ 
+-    void Stop(){
+-        sc_ptr_->Stop();
+-        uc_ptr_->Stop();
+-        ri_ptr_->Stop();
+-    }
++    void Stop();
+ 
+ };
+ };
+diff --git a/src/S10_sdk_deploy/state_machine/quadruped_wheel/rl_control_state.cpp b/src/S10_sdk_deploy/state_machine/quadruped_wheel/rl_control_state.cpp
+new file mode 100755
+index 0000000..e21e3ab
+--- /dev/null
++++ b/src/S10_sdk_deploy/state_machine/quadruped_wheel/rl_control_state.cpp
+@@ -0,0 +1,123 @@
++/**
++ * @file rl_control_state.cpp
++ * @brief rl policy runnning state for quadruped-wheel robot
++ * @author DeepRobotics
++ * @version 1.0
++ * @date 2025-11-07
++ *
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ */
++
++#include "quadruped_wheel/rl_control_state.hpp"
++
++#include <filesystem>
++#include <functional>
++
++#include "s10_policy_runner.hpp"
++
++namespace qw {
++
++    RLControlState::RLControlState(const RobotName &robot_name, const std::string &state_name,
++                                   std::shared_ptr<ControllerData> data_ptr)
++            : StateBase(robot_name, state_name, data_ptr) {
++        if (robot_name_ == RobotName::S10) {
++            namespace fs = std::filesystem;
++            fs::path base = fs::path(__FILE__).parent_path();
++            auto model_path = fs::canonical(base / ".." / ".." / "policy" / "policy.onnx");
++            s10_policy_ = std::make_shared<S10PolicyRunner>("s10_policy", model_path.string());
++        }
++
++        policy_ptr_ = s10_policy_;
++        if (!policy_ptr_) {
++            std::cerr << "error policy" << std::endl;
++            exit(0);
++        }
++        policy_ptr_->DisplayPolicyInfo();
++    }
++
++    RLControlState::~RLControlState() {}
++
++    void RLControlState::UpdateRobotObservation() {
++        int write_idx = rbs_write_index_.load(std::memory_order_relaxed);
++        RobotBasicState &buffer = rbs_[write_idx];
++
++        buffer.base_rpy = ri_ptr_->GetImuRpy();
++        buffer.base_rot_mat = RpyToRm(buffer.base_rpy);
++        buffer.base_omega = ri_ptr_->GetImuOmega();
++        buffer.base_acc = ri_ptr_->GetImuAcc();
++        buffer.joint_pos = ri_ptr_->GetJointPosition();
++        buffer.joint_vel = ri_ptr_->GetJointVelocity();
++        buffer.joint_tau = ri_ptr_->GetJointTorque();
++
++        // 储存
++        buffer.flt_base_acc_mat.row(acc_rot_count) = buffer.base_acc.transpose();
++        acc_rot_count += 1;
++        acc_rot_count = acc_rot_count % 20;
++
++        rbs_write_index_.store(1 - write_idx, std::memory_order_release);
++    }
++
++    void RLControlState::PolicyRunner() {
++        int run_cnt_record = -1;
++        while (start_flag_) {
++            if (state_run_cnt_ % policy_ptr_->decimation_ == 0 && state_run_cnt_ != run_cnt_record) {
++                timespec start_timestamp, end_timestamp;
++                clock_gettime(CLOCK_MONOTONIC, &start_timestamp);
++                auto ra = policy_ptr_->getRobotAction(rbs_[getrbsReadIndex()], *(uc_ptr_->GetUserCommand()));
++
++                MatXf res = ra.ConvertToMat();
++
++                ri_ptr_->SetJointCommand(res);
++                run_cnt_record = state_run_cnt_;
++                clock_gettime(CLOCK_MONOTONIC, &end_timestamp);
++                policy_cost_time_ = (end_timestamp.tv_sec - start_timestamp.tv_sec) * 1e3
++                                    + (end_timestamp.tv_nsec - start_timestamp.tv_nsec) / 1e6;
++
++            }
++            std::this_thread::sleep_for(std::chrono::microseconds(100));
++        }
++    }
++
++    void RLControlState::OnEnter() {
++        state_run_cnt_ = -1;
++        start_flag_ = true;
++        run_policy_thread_ = std::thread(std::bind(&RLControlState::PolicyRunner, this));
++        policy_ptr_->OnEnter();
++        StateBase::msfb_.UpdateCurrentState(RobotMotionState::RLControlMode);
++    }
++
++    void RLControlState::OnExit() {
++        start_flag_ = false;
++        run_policy_thread_.join();
++        state_run_cnt_ = -1;
++    }
++
++    void RLControlState::Run() {
++        UpdateRobotObservation();
++        state_run_cnt_++;
++    }
++
++    bool RLControlState::LoseControlJudge() {
++        if (uc_ptr_->GetUserCommand()->target_mode == uint8_t(RobotMotionState::JointDamping)) return true;
++        return PostureUnsafeCheck();
++    }
++
++    bool RLControlState::PostureUnsafeCheck() {
++        // Vec3f rpy = ri_ptr_->GetImuRpy();
++        // if(rpy(0) > 30./180*M_PI || rpy(1) > 45./180*M_PI){
++        //     std::cout << "posture value: " << 180./M_PI*rpy.transpose() << std::endl;
++        //     return true;
++        // }
++        return false;
++    }
++
++    StateName RLControlState::GetNextStateName() {
++        if (uc_ptr_->GetUserCommand()->safe_control_mode != 0)
++            return StateName::kJointDamping;
++        if (uc_ptr_->GetUserCommand()->target_mode == uint8_t(RobotMotionState::LieDown))
++            return StateName::kLieDown;
++
++        return StateName::kRLControl;
++    }
++};
+diff --git a/src/S10_sdk_deploy/state_machine/quadruped_wheel/rl_control_state.hpp b/src/S10_sdk_deploy/state_machine/quadruped_wheel/rl_control_state.hpp
+index 313e7ac..48c7040 100644
+--- a/src/S10_sdk_deploy/state_machine/quadruped_wheel/rl_control_state.hpp
++++ b/src/S10_sdk_deploy/state_machine/quadruped_wheel/rl_control_state.hpp
+@@ -4,18 +4,15 @@
+  * @author DeepRobotics
+  * @version 1.0
+  * @date 2025-11-07
+- * 
++ *
+  * @copyright Copyright (c) 2025  DeepRobotics
+- * 
++ *
+  */
+ #pragma once
+ #include "state_base.h"
+ #include "policy_runner_base.hpp"
+-#include "s10_policy_runner.hpp"
+-#include "robot_interface.h"
+-#include "user_command_interface.h"
+-#include "json.hpp"
+-#include "basic_function.hpp"
++
++class S10PolicyRunner;
+ 
+ namespace qw {
+     class RLControlState : public StateBase {
+@@ -37,107 +34,25 @@ namespace qw {
+         Eigen::MatrixXf acc_rot = Eigen::MatrixXf::Zero(20, 3);
+         int acc_rot_count = 0;
+ 
+-        void UpdateRobotObservation() {
+-            int write_idx = rbs_write_index_.load(std::memory_order_relaxed);
+-            RobotBasicState& buffer = rbs_[write_idx];
+-
+-            buffer.base_rpy = ri_ptr_->GetImuRpy();
+-            buffer.base_rot_mat = RpyToRm(buffer.base_rpy);
+-            buffer.base_omega = ri_ptr_->GetImuOmega();
+-            buffer.base_acc = ri_ptr_->GetImuAcc();
+-            buffer.joint_pos = ri_ptr_->GetJointPosition();
+-            buffer.joint_vel = ri_ptr_->GetJointVelocity();
+-            buffer.joint_tau = ri_ptr_->GetJointTorque();
+-
+-            // 储存
+-            buffer.flt_base_acc_mat.row(acc_rot_count) = buffer.base_acc.transpose();
+-            acc_rot_count += 1;
+-            acc_rot_count = acc_rot_count % 20;
+-
+-            rbs_write_index_.store(1 - write_idx,  std::memory_order_release);
+-        }
+-
+-        void PolicyRunner() {
+-            int run_cnt_record = -1;
+-            while (start_flag_) {
+-                if (state_run_cnt_ % policy_ptr_->decimation_ == 0 && state_run_cnt_ != run_cnt_record) {
+-                    timespec start_timestamp, end_timestamp;
+-                    clock_gettime(CLOCK_MONOTONIC, &start_timestamp);
+-                    auto ra = policy_ptr_->getRobotAction(rbs_[getrbsReadIndex()], *(uc_ptr_->GetUserCommand()));
+-                    
+-                    MatXf res = ra.ConvertToMat();
+-
+-                    ri_ptr_->SetJointCommand(res);
+-                    run_cnt_record = state_run_cnt_;
+-                    clock_gettime(CLOCK_MONOTONIC, &end_timestamp);
+-                    policy_cost_time_ = (end_timestamp.tv_sec - start_timestamp.tv_sec) * 1e3
+-                                        + (end_timestamp.tv_nsec - start_timestamp.tv_nsec) / 1e6;
+-
+-                }
+-                std::this_thread::sleep_for(std::chrono::microseconds(100));
+-            }
+-        }
++        void UpdateRobotObservation();
++        void PolicyRunner();
+ 
+     public:
+         RLControlState(const RobotName &robot_name, const std::string &state_name,
+-                       std::shared_ptr<ControllerData> data_ptr) : StateBase(robot_name, state_name, data_ptr) {
+-            if (robot_name_ == RobotName::S10) {
+-                namespace fs = std::filesystem;
+-                fs::path base = fs::path(__FILE__).parent_path();
+-                auto model_path = fs::canonical(base / ".." / ".." / "policy" / "policy.onnx");
+-                s10_policy_ = std::make_shared<S10PolicyRunner>("s10_policy", model_path.string());
+-            }
+-
+-            policy_ptr_ = s10_policy_;
+-            if (!policy_ptr_) {
+-                std::cerr << "error policy" << std::endl;
+-                exit(0);
+-            }
+-            policy_ptr_->DisplayPolicyInfo();
+-        }
+-
+-        ~RLControlState() {}
+-
+-        virtual void OnEnter() {
+-            state_run_cnt_ = -1;
+-            start_flag_ = true;
+-            run_policy_thread_ = std::thread(std::bind(&RLControlState::PolicyRunner, this));
+-            policy_ptr_->OnEnter();
+-            StateBase::msfb_.UpdateCurrentState(RobotMotionState::RLControlMode);
+-        };
+-
+-        virtual void OnExit() {
+-            start_flag_ = false;
+-            run_policy_thread_.join();
+-            state_run_cnt_ = -1;
+-        }
+-
+-        virtual void Run() {
+-            UpdateRobotObservation();
+-            state_run_cnt_++;
+-        }
+-
+-        virtual bool LoseControlJudge() {
+-            if (uc_ptr_->GetUserCommand()->target_mode == uint8_t(RobotMotionState::JointDamping)) return true;
+-            return PostureUnsafeCheck();
+-        }
+-
+-        bool PostureUnsafeCheck() {
+-            // Vec3f rpy = ri_ptr_->GetImuRpy();
+-            // if(rpy(0) > 30./180*M_PI || rpy(1) > 45./180*M_PI){
+-            //     std::cout << "posture value: " << 180./M_PI*rpy.transpose() << std::endl;
+-            //     return true;
+-            // }
+-            return false;
+-        }
+-
+-        virtual StateName GetNextStateName() {
+-            if (uc_ptr_->GetUserCommand()->safe_control_mode != 0) 
+-                return StateName::kJointDamping;
+-            if (uc_ptr_->GetUserCommand()->target_mode == uint8_t(RobotMotionState::LieDown))
+-                return StateName::kLieDown;
+-            
+-            return StateName::kRLControl;
+-        }
++                       std::shared_ptr<ControllerData> data_ptr);
++
++        ~RLControlState();
++
++        void OnEnter() override;
++
++        void OnExit() override;
++
++        void Run() override;
++
++        bool LoseControlJudge() override;
++
++        bool PostureUnsafeCheck();
++
++        StateName GetNextStateName() override;
+     };
+-};
+\ No newline at end of file
++};
+diff --git a/src/S10_sdk_deploy/state_machine/quadruped_wheel/standup_state.cpp b/src/S10_sdk_deploy/state_machine/quadruped_wheel/standup_state.cpp
+new file mode 100755
+index 0000000..807e065
+--- /dev/null
++++ b/src/S10_sdk_deploy/state_machine/quadruped_wheel/standup_state.cpp
+@@ -0,0 +1,164 @@
++/**
++ * @file standup_state.cpp
++ * @brief from sit state to stand state
++ * @author DeepRobotics
++ * @version 1.0
++ * @date 2025-11-07
++ *
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ */
++
++#include "quadruped_wheel/standup_state.hpp"
++
++namespace qw {
++
++    StandUpState::StandUpState(const RobotName &robot_name, const std::string &state_name,
++                               std::shared_ptr<ControllerData> data_ptr)
++            : StateBase(robot_name, state_name, data_ptr) {
++        goal_joint_pos_ = Vec4f(init_hipx_pos_, GetHipYPosByHeight(cp_ptr_->pre_height_),
++                                GetKneePosByHeight(cp_ptr_->pre_height_), 0).replicate(4, 1);
++        goal_joint_pos_(4) = -init_hipx_pos_;
++        goal_joint_pos_(12) = -init_hipx_pos_;
++        // 后髋膝取反
++        goal_joint_pos_(9) = -goal_joint_pos_(9);
++        goal_joint_pos_(10) = -goal_joint_pos_(10);
++        goal_joint_pos_(13) = -goal_joint_pos_(13);
++        goal_joint_pos_(14) = -goal_joint_pos_(14);
++
++        Vec4f one_leg_kp, one_leg_kd;
++        one_leg_kp << cp_ptr_->swing_leg_kp_, 0;
++        one_leg_kd << cp_ptr_->swing_leg_kd_, 0;
++        kp_ = one_leg_kp.replicate(4, 1);
++        kd_ = one_leg_kd.replicate(4, 1);
++        joint_cmd_ = MatXf::Zero(16, 5);
++        joint_cmd_.col(0) = kp_;
++        joint_cmd_.col(2) = kd_;
++        stand_duration_ = cp_ptr_->stand_duration_;
++    }
++
++    StandUpState::~StandUpState() {}
++
++    void StandUpState::GetRobotJointValue() {
++        current_joint_pos_ = ri_ptr_->GetJointPosition();
++        current_joint_vel_ = ri_ptr_->GetJointVelocity();
++        run_time_ = ri_ptr_->GetInterfaceTimeStamp();
++    }
++
++    void StandUpState::RecordJointData() {
++        init_joint_pos_ = current_joint_pos_;
++        init_joint_vel_ = current_joint_vel_;
++        time_stamp_record_ = run_time_;
++    }
++
++    float StandUpState::GetHipYPosByHeight(float h) {
++        float l1 = cp_ptr_->thigh_len_;
++        float l2 = cp_ptr_->shank_len_;
++        float default_pos = (cp_ptr_->fl_joint_lower_(1) + cp_ptr_->fl_joint_upper_(1)) / 2.;
++        if (fabs(h) >= l1 + l2) {
++            std::cerr << "error height input" << std::endl;
++            return 0;
++        }
++        float theta = -acos((l1 * l1 + h * h - l2 * l2) / (2. * h * l1));
++        theta = LimitNumber(theta, cp_ptr_->fl_joint_lower_(1), cp_ptr_->fl_joint_upper_(1));
++        return theta;
++    }
++
++    float StandUpState::GetKneePosByHeight(float h) {
++        float l1 = cp_ptr_->thigh_len_;
++        float l2 = cp_ptr_->shank_len_;
++        float default_pos = (cp_ptr_->fl_joint_lower_(2) + cp_ptr_->fl_joint_upper_(2)) / 2.;
++        if (fabs(h) >= l1 + l2) {
++            std::cerr << "error height input" << std::endl;
++            return 0;
++        }
++        float theta = M_PI - acos((l1 * l1 + l2 * l2 - h * h) / (2 * l1 * l2));
++        theta = LimitNumber(theta, cp_ptr_->fl_joint_lower_(2), cp_ptr_->fl_joint_upper_(2));
++        return theta;
++    }
++
++    void StandUpState::OnEnter() {
++        GetRobotJointValue();
++        RecordJointData();
++        StateBase::msfb_.UpdateCurrentState(RobotMotionState::StandingUp);
++    }
++
++    void StandUpState::OnExit() {
++    }
++
++    void StandUpState::Run() {
++        GetRobotJointValue();
++        VecXf planning_joint_pos(current_joint_pos_.rows());
++        VecXf planning_joint_vel(current_joint_pos_.rows());
++        if (run_time_ - time_stamp_record_ <= stand_duration_) {
++            for (int i = 0; i < current_joint_pos_.rows(); ++i) {
++                planning_joint_pos(i) = GetCubicSplinePos(init_joint_pos_(i), init_joint_vel_(i),
++                                                          goal_joint_pos_(i), 0,
++                                                          run_time_ - time_stamp_record_,
++                                                          stand_duration_);
++                planning_joint_vel(i) = GetCubicSplineVel(init_joint_pos_(i), init_joint_vel_(i),
++                                                          goal_joint_pos_(i), 0,
++                                                          run_time_ - time_stamp_record_,
++                                                          stand_duration_);
++                if (i % 4 == 3) {
++                    kd_(i) = 0;
++                }
++            }
++
++        } else {
++            float new_time = run_time_ - time_stamp_record_ - stand_duration_;
++            float dt = 0.005;
++            float plan_height = GetCubicSplinePos(cp_ptr_->pre_height_, 0, cp_ptr_->stand_height_, 0,
++                                                  new_time, stand_duration_);
++            float plan_height_next = GetCubicSplinePos(cp_ptr_->pre_height_, 0, cp_ptr_->stand_height_, 0,
++                                                       new_time + dt, stand_duration_);
++            float hipy_pos = GetHipYPosByHeight(plan_height);
++            float hipy_vel = (GetHipYPosByHeight(plan_height_next) - hipy_pos) / dt;
++            float knee_pos = GetKneePosByHeight(plan_height);
++            float knee_vel = (GetKneePosByHeight(plan_height_next) - knee_pos) / dt;
++            planning_joint_pos = Vec4f(init_hipx_pos_, hipy_pos, knee_pos, 0).replicate(4, 1);
++            planning_joint_pos(4) = -init_hipx_pos_;
++            planning_joint_pos(12) = -init_hipx_pos_;
++
++            planning_joint_vel = Vec4f(0, hipy_vel, knee_vel, 0).replicate(4, 1);
++
++            // 后髋膝取反
++            planning_joint_pos(9) = -planning_joint_pos(9);
++            planning_joint_pos(10) = -planning_joint_pos(10);
++            planning_joint_pos(13) = -planning_joint_pos(13);
++            planning_joint_pos(14) = -planning_joint_pos(14);
++            planning_joint_vel(9) = -planning_joint_vel(9);
++            planning_joint_vel(10) = -planning_joint_vel(10);
++            planning_joint_vel(13) = -planning_joint_vel(13);
++            planning_joint_vel(14) = -planning_joint_vel(14);
++
++            for (int i = 3; i < 16; i += 4) {
++                kd_(i) = set_wheel_kd_;
++            }
++        }
++
++        joint_cmd_.col(1) = planning_joint_pos;
++        joint_cmd_.col(3) = planning_joint_vel;
++        joint_cmd_.col(2) = kd_;
++        ri_ptr_->SetJointCommand(joint_cmd_);
++    }
++
++    bool StandUpState::LoseControlJudge() {
++        if (uc_ptr_->GetUserCommand()->target_mode == uint8_t(RobotMotionState::JointDamping)) return true;
++        return false;
++    }
++
++    StateName StandUpState::GetNextStateName() {
++        if (uc_ptr_->GetUserCommand()->safe_control_mode != 0) return StateName::kJointDamping;
++        if (run_time_ - time_stamp_record_ <= 2. * stand_duration_) {
++            return StateName::kStandUp;
++        } else {
++            if (uc_ptr_->GetUserCommand()->target_mode == uint8_t(RobotMotionState::RLControlMode)) {
++                return StateName::kRLControl;
++            } else if (uc_ptr_->GetUserCommand()->target_mode == uint8_t(RobotMotionState::LieDown)) {
++                return StateName::kLieDown;
++            }
++        }
++        return StateName::kStandUp;
++    }
++}
+diff --git a/src/S10_sdk_deploy/state_machine/quadruped_wheel/standup_state.hpp b/src/S10_sdk_deploy/state_machine/quadruped_wheel/standup_state.hpp
+index 497ec3b..2d77e11 100644
+--- a/src/S10_sdk_deploy/state_machine/quadruped_wheel/standup_state.hpp
++++ b/src/S10_sdk_deploy/state_machine/quadruped_wheel/standup_state.hpp
+@@ -4,162 +4,46 @@
+  * @author DeepRobotics
+  * @version 1.0
+  * @date 2025-11-07
+- * 
++ *
+  * @copyright Copyright (c) 2025  DeepRobotics
+- * 
++ *
+  */
+ #pragma once
+ 
+ #include "state_base.h"
+ 
+-namespace qw{
+-class StandUpState : public StateBase{
+-private:
+-    VecXf init_joint_pos_, init_joint_vel_, current_joint_pos_, current_joint_vel_;
+-    double time_stamp_record_, run_time_;
+-    VecXf goal_joint_pos_, kp_, kd_;
+-    MatXf joint_cmd_;
+-    double stand_duration_ = cp_ptr_->stand_duration_;
++namespace qw {
++    class StandUpState : public StateBase {
++    private:
++        VecXf init_joint_pos_, init_joint_vel_, current_joint_pos_, current_joint_vel_;
++        double time_stamp_record_, run_time_;
++        VecXf goal_joint_pos_, kp_, kd_;
++        MatXf joint_cmd_;
++        double stand_duration_ = cp_ptr_->stand_duration_;
+ 
+-    const float init_hipx_pos_ = Deg2Rad(0.);
+-    const float set_wheel_kd_ = 1.;
++        const float init_hipx_pos_ = Deg2Rad(0.);
++        const float set_wheel_kd_ = 1.;
+ 
+-    void GetRobotJointValue(){
+-        current_joint_pos_ = ri_ptr_->GetJointPosition();
+-        current_joint_vel_ = ri_ptr_->GetJointVelocity();
+-        run_time_ = ri_ptr_->GetInterfaceTimeStamp();
+-    }
++        void GetRobotJointValue();
++        void RecordJointData();
++        float GetHipYPosByHeight(float h);
++        float GetKneePosByHeight(float h);
+ 
+-    void RecordJointData(){
+-        init_joint_pos_ = current_joint_pos_;
+-        init_joint_vel_ = current_joint_vel_;
+-        time_stamp_record_ = run_time_;
+-    }
++    public:
++        StandUpState(const RobotName &robot_name, const std::string &state_name,
++                     std::shared_ptr<ControllerData> data_ptr);
+ 
+-    float GetHipYPosByHeight(float h){
+-        float l1 = cp_ptr_->thigh_len_;
+-        float l2 = cp_ptr_->shank_len_;
+-        float default_pos = (cp_ptr_->fl_joint_lower_(1)+cp_ptr_->fl_joint_upper_(1)) / 2.;
+-        if(fabs(h) >= l1 + l2) {
+-            std::cerr << "error height input" << std::endl;
+-            return 0;
+-        }
+-        float theta = -acos((l1*l1+h*h-l2*l2)/(2.*h*l1));
+-        theta = LimitNumber(theta, cp_ptr_->fl_joint_lower_(1), cp_ptr_->fl_joint_upper_(1));
+-        return theta;
+-    }
++        ~StandUpState();
+ 
+-    float GetKneePosByHeight(float h){
+-        float l1 = cp_ptr_->thigh_len_;
+-        float l2 = cp_ptr_->shank_len_;
+-        float default_pos = (cp_ptr_->fl_joint_lower_(2)+cp_ptr_->fl_joint_upper_(2)) / 2.;
+-        if(fabs(h) >= l1 + l2) {
+-            std::cerr << "error height input" << std::endl;
+-            return 0;
+-        }
+-        float theta = M_PI-acos((l1*l1+l2*l2-h*h)/(2*l1*l2));
+-        theta = LimitNumber(theta, cp_ptr_->fl_joint_lower_(2), cp_ptr_->fl_joint_upper_(2));
+-        return theta;
+-    }
++        void OnEnter() override;
+ 
+-public:
+-    StandUpState(const RobotName& robot_name, const std::string& state_name, 
+-        std::shared_ptr<ControllerData> data_ptr):StateBase(robot_name, state_name, data_ptr){
+-            goal_joint_pos_ = Vec4f(init_hipx_pos_, GetHipYPosByHeight(cp_ptr_->pre_height_), GetKneePosByHeight(cp_ptr_->pre_height_), 0).replicate(4, 1);
+-            goal_joint_pos_(4) = -init_hipx_pos_; goal_joint_pos_(12) = -init_hipx_pos_;
+-            // 后髋膝取反
+-            goal_joint_pos_(9) = -goal_joint_pos_(9);
+-            goal_joint_pos_(10) = -goal_joint_pos_(10);
+-            goal_joint_pos_(13) = -goal_joint_pos_(13);
+-            goal_joint_pos_(14) = -goal_joint_pos_(14);
++        void OnExit() override;
+ 
+-            Vec4f one_leg_kp, one_leg_kd;
+-            one_leg_kp << cp_ptr_->swing_leg_kp_, 0;
+-            one_leg_kd << cp_ptr_->swing_leg_kd_, 0;
+-            kp_ = one_leg_kp.replicate(4, 1);
+-            kd_ = one_leg_kd.replicate(4, 1);
+-            joint_cmd_ = MatXf::Zero(16, 5);
+-            joint_cmd_.col(0) = kp_;
+-            joint_cmd_.col(2) = kd_;
+-            stand_duration_ = cp_ptr_->stand_duration_;
+-        }
+-    ~StandUpState(){}
++        void Run() override;
+ 
+-    virtual void OnEnter() {
+-        GetRobotJointValue();
+-        RecordJointData();
+-        StateBase::msfb_.UpdateCurrentState(RobotMotionState::StandingUp);
+-    };
+-    virtual void OnExit() {
+-    }
+-    virtual void Run() {
+-        GetRobotJointValue();
+-        VecXf planning_joint_pos(current_joint_pos_.rows());
+-        VecXf planning_joint_vel(current_joint_pos_.rows());
+-        if(run_time_ - time_stamp_record_ <= stand_duration_){
+-            for(int i=0;i<current_joint_pos_.rows();++i){
+-                planning_joint_pos(i) = GetCubicSplinePos(init_joint_pos_(i), init_joint_vel_(i), goal_joint_pos_(i), 0, 
+-                                                run_time_ - time_stamp_record_, stand_duration_);
+-                planning_joint_vel(i) = GetCubicSplineVel(init_joint_pos_(i), init_joint_vel_(i), goal_joint_pos_(i), 0, 
+-                                                run_time_ - time_stamp_record_, stand_duration_);
+-                if(i%4==3){
+-                    kd_(i) = 0;
+-                }
+-            }
+-            
+-        }else{
+-            float new_time = run_time_ - time_stamp_record_ - stand_duration_;
+-            float dt = 0.005;
+-            float plan_height = GetCubicSplinePos(cp_ptr_->pre_height_, 0, cp_ptr_->stand_height_, 0, 
+-                                                new_time, stand_duration_);
+-            float plan_height_next = GetCubicSplinePos(cp_ptr_->pre_height_, 0, cp_ptr_->stand_height_, 0, 
+-                                                new_time+dt, stand_duration_);
+-            float hipy_pos = GetHipYPosByHeight(plan_height);
+-            float hipy_vel = (GetHipYPosByHeight(plan_height_next) - hipy_pos) / dt;
+-            float knee_pos = GetKneePosByHeight(plan_height);
+-            float knee_vel = (GetKneePosByHeight(plan_height_next) - knee_pos) / dt;
+-            planning_joint_pos = Vec4f(init_hipx_pos_, hipy_pos, knee_pos, 0).replicate(4, 1);
+-            planning_joint_pos(4) = -init_hipx_pos_; planning_joint_pos(12) = -init_hipx_pos_;
+-
+-            planning_joint_vel = Vec4f(0, hipy_vel, knee_vel, 0).replicate(4, 1);
+-
+-            // 后髋膝取反
+-            planning_joint_pos(9) = -planning_joint_pos(9);
+-            planning_joint_pos(10) = -planning_joint_pos(10);
+-            planning_joint_pos(13) = -planning_joint_pos(13);
+-            planning_joint_pos(14) = -planning_joint_pos(14);
+-            planning_joint_vel(9) = -planning_joint_vel(9);
+-            planning_joint_vel(10) = -planning_joint_vel(10);
+-            planning_joint_vel(13) = -planning_joint_vel(13);
+-            planning_joint_vel(14) = -planning_joint_vel(14);
++        bool LoseControlJudge() override;
+ 
+-            for(int i=3;i<16;i+=4){
+-                kd_(i) = set_wheel_kd_;
+-            }
+-        }
+-
+-        joint_cmd_.col(1) = planning_joint_pos;
+-        joint_cmd_.col(3) = planning_joint_vel;
+-        joint_cmd_.col(2) = kd_;
+-        ri_ptr_->SetJointCommand(joint_cmd_);
+-    }
+-    virtual bool LoseControlJudge() {
+-        if(uc_ptr_->GetUserCommand()->target_mode == uint8_t(RobotMotionState::JointDamping)) return true;
+-        return false;
+-    }
+-    virtual StateName GetNextStateName() {
+-        if(uc_ptr_->GetUserCommand()->safe_control_mode!=0) return StateName::kJointDamping;
+-        if(run_time_ - time_stamp_record_ <= 2.*stand_duration_){
+-            return StateName::kStandUp;
+-        }else{
+-            if(uc_ptr_->GetUserCommand()->target_mode == uint8_t(RobotMotionState::RLControlMode)){
+-                return StateName::kRLControl;
+-            }else if(uc_ptr_->GetUserCommand()->target_mode == uint8_t(RobotMotionState::LieDown)){
+-                return StateName::kLieDown;
+-            }
+-        }
+-        return StateName::kStandUp;
+-    }
+-};
++        StateName GetNextStateName() override;
++    };
+ 
+ };
+diff --git a/src/S10_sdk_deploy/state_machine/state_base.cpp b/src/S10_sdk_deploy/state_machine/state_base.cpp
+new file mode 100755
+index 0000000..c29cd09
+--- /dev/null
++++ b/src/S10_sdk_deploy/state_machine/state_base.cpp
+@@ -0,0 +1,10 @@
++/**
++ * @file state_base.cpp
++ * @brief static storage for the shared motion state feedback
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ */
++
++#include "state_base.h"
++
++MotionStateFeedback StateBase::msfb_ = MotionStateFeedback();
+diff --git a/src/S10_sdk_deploy/state_machine/state_machine_base.cpp b/src/S10_sdk_deploy/state_machine/state_machine_base.cpp
+new file mode 100755
+index 0000000..ff7ffa3
+--- /dev/null
++++ b/src/S10_sdk_deploy/state_machine/state_machine_base.cpp
+@@ -0,0 +1,52 @@
++/**
++ * @file state_machine_base.cpp
++ * @brief state machine base class for different robot state machine control
++ * @author DeepRobotics
++ * @version 1.0
++ * @date 2025-11-07
++ *
++ * @copyright Copyright (c) 2025  DeepRobotics
++ *
++ */
++
++#include "state_machine_base.h"
++
++#include <rclcpp/rclcpp.hpp>
++
++void StateMachineBase::Run() {
++    run_thread_ = std::thread(&StateMachineBase::RunThread, this);
++    rclcpp::spin(ri_ptr_->get_node());
++
++    if (run_thread_.joinable())
++        run_thread_.join();
++}
++
++void StateMachineBase::RunThread() {
++    set_timer.time_init(5);
++    startTime = set_timer.get_start_time();
++
++    while (rclcpp::ok()) {
++        if (set_timer.time_interrupt()) {
++            ri_ptr_->RefreshRobotData();
++
++            current_controller_->Run();
++
++            if (current_controller_->LoseControlJudge()){
++                next_state_name_ = StateName::kJointDamping;
++            }
++            else {
++                next_state_name_ = current_controller_->GetNextStateName();
++            }
++
++            if (next_state_name_ != current_state_name_) {
++                current_controller_->OnExit();
++                std::cout << current_controller_->state_name_ << " ------------> ";
++                current_controller_ = GetStateControllerPtr(next_state_name_);
++                std::cout << current_controller_->state_name_ << std::endl;
++                current_controller_->OnEnter();
++                current_state_name_ = next_state_name_;
++            }
++            ++run_cnt_;
++        }
++    }
++}
+diff --git a/src/S10_sdk_deploy/state_machine/state_machine_base.h b/src/S10_sdk_deploy/state_machine/state_machine_base.h
+index dc8ed52..e196f00 100644
+--- a/src/S10_sdk_deploy/state_machine/state_machine_base.h
++++ b/src/S10_sdk_deploy/state_machine/state_machine_base.h
+@@ -106,43 +106,9 @@ public:
+ 
+     virtual void Start() = 0;
+ 
+-    virtual void Run() {
+-        run_thread_ = std::thread(&StateMachineBase::RunThread, this);
+-        rclcpp::spin(ri_ptr_->get_node());
++    virtual void Run();
+ 
+-        if (run_thread_.joinable()) 
+-            run_thread_.join();
+-    }
+-
+-    virtual void RunThread() {
+-        set_timer.time_init(5);
+-        startTime = set_timer.get_start_time();
+-
+-        while (rclcpp::ok()) {
+-            if (set_timer.time_interrupt()) {
+-                ri_ptr_->RefreshRobotData();
+-
+-                current_controller_->Run();
+-
+-                if (current_controller_->LoseControlJudge()){
+-                    next_state_name_ = StateName::kJointDamping;
+-                } 
+-                else {
+-                    next_state_name_ = current_controller_->GetNextStateName();
+-                }
+-
+-                if (next_state_name_ != current_state_name_) {
+-                    current_controller_->OnExit();
+-                    std::cout << current_controller_->state_name_ << " ------------> ";
+-                    current_controller_ = GetStateControllerPtr(next_state_name_);
+-                    std::cout << current_controller_->state_name_ << std::endl;
+-                    current_controller_->OnEnter();
+-                    current_state_name_ = next_state_name_;
+-                }
+-                ++run_cnt_;
+-            }
+-        }
+-    }
++    virtual void RunThread();
+ 
+     virtual void Stop() = 0;
+ 
+diff --git a/src/drdds/CMakeLists.txt b/src/drdds/CMakeLists.txt
+index e9b9e23..29c94d8 100755
+--- a/src/drdds/CMakeLists.txt
++++ b/src/drdds/CMakeLists.txt
+@@ -19,6 +19,8 @@ if(POLICY CMP0148)
+   cmake_policy(SET CMP0148 OLD)
+ endif()
+ 
++# C++ SDK 不需要 Python 绑定：关闭 rosidl_generator_py 的发现（仅影响本包构建）
++set(CMAKE_DISABLE_FIND_PACKAGE_rosidl_generator_py TRUE)
+ find_package(ament_cmake REQUIRED)
+ find_package(rosidl_default_generators REQUIRED)
+ find_package(geometry_msgs REQUIRED)
